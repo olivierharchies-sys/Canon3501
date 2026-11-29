@@ -1,0 +1,22 @@
+[
+ {
+  "stamp": "2026-11-29_153208",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 222270,
+  "errors": 0,
+  "apk": 96933386,
+  "steps": {
+   "start": 22419,
+   "conf": 25396,
+   "res": 6815,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 167121,
+   "sign": 608
+  }
+ }
+]

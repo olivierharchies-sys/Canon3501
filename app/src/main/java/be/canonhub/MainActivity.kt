@@ -127,7 +127,7 @@ enum class Screen(val title: String) {
     Home("Canon G3000"), Print("Imprimer"), Scan("Numériser"), Copy("Copier"),
     Ink("Encre et état"), Maintenance("Entretien"), Queue("File d'attente"),
     Info("Infos imprimante"), Settings("Réglages"), History("Documents"), Calib("Étalonnage"),
-    GpTune("Réglage du pilote")
+    GpTune("Réglage du pilote"), Calendar("Calendrier photo")
 }
 
 fun sharedUri(i: Intent): Uri? = when (i.action) {
@@ -211,6 +211,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
             Screen.GpTune -> GpTuneScreen(m, prefs, ip)
             Screen.Calib -> CalibScreen(m, ip)
             Screen.History -> HistoryScreen(m)
+            Screen.Calendar -> CalendarScreen(m) { u -> shared = u; screen = Screen.Print }
         }
     }
     }

@@ -87,6 +87,7 @@ object Brand {
     val Info = listOf(Color(0xFF3949AB), Color(0xFF00ACC1))
     val Settings = listOf(Color(0xFF5B6B82), Color(0xFF39445A))
     val Home = listOf(Color(0xFF1F2A44), Color(0xFF3D6DF2))
+    val Calendar = listOf(Color(0xFF00B894), Color(0xFF3D6DF2))
 }
 
 /** En-tête graphique en dégradé, avec cercles décoratifs. */
