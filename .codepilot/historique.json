@@ -1,5 +1,45 @@
 [
  {
+  "stamp": "2026-11-29_231249",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 79028,
+  "errors": 0,
+  "apk": 104215965,
+  "steps": {
+   "start": 6897,
+   "conf": 0,
+   "res": 396,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 71635,
+   "sign": 180
+  }
+ },
+ {
+  "stamp": "2026-11-29_225714",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 18504,
+  "errors": 0,
+  "apk": 100798573,
+  "steps": {
+   "start": 4548,
+   "conf": 9603,
+   "res": 9,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 4244,
+   "sign": 216
+  }
+ },
+ {
   "stamp": "2026-11-29_225648",
   "kind": "build",
   "mode": "local",
