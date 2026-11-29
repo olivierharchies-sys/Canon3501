@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FilterBAndW
-import androidx.compose.material.icons.filled.Input
+import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
@@ -33,8 +33,8 @@ import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ViewQuilt
-import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.automirrored.filled.ViewQuilt
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,7 +61,7 @@ import java.io.IOException
 
 fun areaIcon(a: Area): ImageVector = when (a) {
     Area.A4 -> Icons.Filled.Description
-    Area.A5 -> Icons.Filled.Article
+    Area.A5 -> Icons.AutoMirrored.Filled.Article
     Area.Photo -> Icons.Filled.Photo
     Area.Card -> Icons.Filled.CreditCard
 }
@@ -402,7 +402,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
                 Segmented(Quality.entries, quality, { it.label }, ::qualityIcon) { quality = it; prefs.copyQuality = it }
                 if (drv.err.isNotEmpty()) Text(drv.err, color = MaterialTheme.colorScheme.error)
                 DriverPicker(drv, "MediaType", "Type de papier", Icons.Filled.Style)
-                DriverPicker(drv, "InputSlot", "Alimentation", Icons.Filled.Input)
+                DriverPicker(drv, "InputSlot", "Alimentation", Icons.AutoMirrored.Filled.Input)
             }
         }
 
@@ -440,7 +440,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
             }
         }
 
-        if (area != Area.Card) Fold("Mise en page et format", Icons.Filled.ViewQuilt, sub = layout.label, accent = Brand.Copy[1]) {
+        if (area != Area.Card) Fold("Mise en page et format", Icons.AutoMirrored.Filled.ViewQuilt, sub = layout.label, accent = Brand.Copy[1]) {
             Switcher(
                 "Taille d'origine (100 %)", keep,
                 if (keep) "Aucune réduction. Les bords à moins de 3 à 5 mm du papier ne s'impriment pas."

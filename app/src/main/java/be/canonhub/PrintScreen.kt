@@ -36,11 +36,11 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FilterBAndW
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.Input
+import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -53,7 +53,7 @@ import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
@@ -265,7 +265,7 @@ fun DocCard(info: DocInfo?, hasFile: Boolean, onPick: () -> Unit, onClear: () ->
 fun routeIcon(r: Route): ImageVector = when (r) {
     Route.Driver -> Icons.Filled.Memory
     Route.Android -> Icons.Filled.Android
-    Route.CanonApp -> Icons.Filled.OpenInNew
+    Route.CanonApp -> Icons.AutoMirrored.Filled.OpenInNew
     Route.Ipp -> Icons.Filled.Wifi
 }
 
@@ -474,7 +474,7 @@ fun PrintScreen(
                 if (drv.err.isNotEmpty()) Text(drv.err, color = MaterialTheme.colorScheme.error)
                 DriverPicker(drv, "PageSize", "Format", Icons.Filled.CropFree)
                 DriverPicker(drv, "MediaType", "Type de papier", Icons.Filled.Style)
-                DriverPicker(drv, "InputSlot", "Alimentation", Icons.Filled.Input)
+                DriverPicker(drv, "InputSlot", "Alimentation", Icons.AutoMirrored.Filled.Input)
                 DriverPicker(drv, "Resolution", "Résolution de l'imprimante", Icons.Filled.HighQuality)
             } else {
                 Picker("Format", Icons.Filled.CropFree, Paper.entries.map { it.name to it.label }, opts.paper.name) { setOpts(opts.copy(paper = Paper.valueOf(it))) }
@@ -483,7 +483,7 @@ fun PrintScreen(
             }
         }
 
-        if (route != Route.Ipp) Section("Mise en page", Icons.Filled.ViewQuilt) {
+        if (route != Route.Ipp) Section("Mise en page", Icons.AutoMirrored.Filled.ViewQuilt) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val land = when (opts.orient) { Orient.Landscape -> true; Orient.Portrait -> false; Orient.Auto -> info?.wide == true }
                 SheetGlyph(land, opts.nUp, opts.color, Modifier.size(88.dp))

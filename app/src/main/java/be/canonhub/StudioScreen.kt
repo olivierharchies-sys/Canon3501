@@ -56,7 +56,7 @@ import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Input
+import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -70,7 +70,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -217,7 +217,7 @@ private fun productIcon(p: SProduct): ImageVector = when (p) {
     SProduct.Greeting -> Icons.Filled.Style
     SProduct.Poster -> Icons.Filled.Wallpaper
     SProduct.Invite -> Icons.Filled.AutoAwesome
-    SProduct.Collage -> Icons.Filled.ViewQuilt
+    SProduct.Collage -> Icons.AutoMirrored.Filled.ViewQuilt
     SProduct.Business -> Icons.Filled.CreditCard
 }
 
@@ -1250,7 +1250,7 @@ private fun PrintPanel(
     if (drv.choices.isNotEmpty()) Section("Pilote", Icons.Filled.Tune) {
         DriverPicker(drv, "MediaType", "Type de papier", Icons.Filled.Style)
         DriverPicker(drv, "Resolution", "Qualité", Icons.Filled.Tune)
-        DriverPicker(drv, "InputSlot", "Alimentation", Icons.Filled.Input)
+        DriverPicker(drv, "InputSlot", "Alimentation", Icons.AutoMirrored.Filled.Input)
     }
     if (two) Section("Recto-verso", Icons.Filled.Bookmark, sub = "Retournement guidé, feuille par feuille") {
         Hint("Faites une fois le test : il imprime des croix au recto puis au verso. Ajustez le décalage si elles ne se superposent pas.")

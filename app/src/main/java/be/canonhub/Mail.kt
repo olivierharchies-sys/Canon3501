@@ -104,7 +104,8 @@ object Csv {
         val sep = listOf(';', '\t', ',').maxBy { c -> first.count { it == c } }
         val head = cells(first, sep).map { it.lowercase() }
         fun col(vararg keys: String) = head.indexOfFirst { h -> keys.any { it in h } }
-        var iName = col("nom", "name", "destinataire")
+        fun isFirst(h: String) = "prénom" in h || "prenom" in h || "first" in h
+        var iName = head.indexOfFirst { h -> !isFirst(h) && listOf("nom", "name", "destinataire").any { it in h } }
         var iA = col("adresse", "address", "rue", "street")
         val iB = head.indexOfFirst { it.contains("2") && (it.contains("adresse") || it.contains("address") || it.contains("compl")) }
         if (iA == iB) iA = head.indexOfFirst { (it.contains("adresse") || it.contains("address") || it.contains("rue")) && !it.contains("2") }
@@ -114,7 +115,7 @@ object Csv {
         val hasHead = iName >= 0 || iA >= 0 || iC >= 0
         if (!hasHead) { iName = 0; iA = 1; iZ = 2; iC = 3; iP = 4 }
         // Prénom séparé : ajouté devant le nom.
-        val iFirst = head.indexOfFirst { "prénom" in it || "prenom" in it || "first" in it }
+        val iFirst = head.indexOfFirst { isFirst(it) }
         return lines.drop(if (hasHead) 1 else 0).map { ln ->
             val c = cells(ln, sep)
             fun g(i: Int) = if (i in c.indices) c[i] else ""
