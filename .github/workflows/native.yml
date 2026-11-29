@@ -1,0 +1,84 @@
+name: Pilote natif (prébuilt pour CodePilot)
+
+# Compile Gutenprint + libcanonjni.so une fois, puis les commite dans le dépôt.
+# CodePilot (sans NDK) n'a plus qu'à empaqueter jniLibs/ et assets/.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "app/src/main/cpp/**"
+      - ".github/workflows/native.yml"
+      # Auto-réparation : si un push (ex. CodePilot sans pull) supprime ou altère les binaires,
+      # ce workflow se relance et les recommite.
+      - "app/src/main/jniLibs/**"
+      - "app/src/main/assets/gutenprint-data.zip"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pilote d'impression libre Gutenprint (GPL v2+), compilé pour Android arm64.
+      - name: Gutenprint (arm64)
+        run: |
+          set -ex
+          GP=5.3.5
+          curl -fsSL -o gp.tar.xz "https://sourceforge.net/projects/gimp-print/files/gutenprint-5.3/$GP/gutenprint-$GP.tar.xz/download"
+          mkdir gpsrc && tar xf gp.tar.xz -C gpsrc --strip-components=1
+          TC=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          cd gpsrc
+          ./configure --host=aarch64-linux-android --prefix=/gp \
+            CC=$TC/aarch64-linux-android29-clang AR=$TC/llvm-ar RANLIB=$TC/llvm-ranlib STRIP=$TC/llvm-strip \
+            CFLAGS="-O2 -fPIC" \
+            --disable-shared --enable-static --with-modules=no \
+            --without-cups --without-gimp2 --disable-libgutenprintui2 --disable-nls \
+            --disable-samples --disable-escputil --disable-test --disable-testpattern --without-doc
+          make -C include
+          make -C src/main -j4
+          make -C include install DESTDIR=$PWD/stage
+          # Données XML : indépendantes du processeur, mais src/xml exécute des outils pendant la
+          # compilation ; on les produit donc avec une compilation native (PC de la CI), à part.
+          cd $GITHUB_WORKSPACE && mkdir gphost && tar xf gp.tar.xz -C gphost --strip-components=1 && cd gphost
+          ./configure --prefix=/gp --disable-shared --enable-static --with-modules=no \
+            --without-cups --without-gimp2 --disable-libgutenprintui2 --disable-nls \
+            --disable-samples --disable-escputil --disable-test --disable-testpattern --without-doc
+          make -C include && make -C src/main -j4 && make -C src/xml -j4
+          make -C src/xml install DESTDIR=$GITHUB_WORKSPACE/gpsrc/stage
+          cd $GITHUB_WORKSPACE/gpsrc
+          OUT=$GITHUB_WORKSPACE/app/src/main/cpp/gp
+          mkdir -p $OUT/lib $OUT/include $GITHUB_WORKSPACE/app/src/main/assets
+          cp src/main/.libs/libgutenprint.a $OUT/lib/
+          cp -r stage/gp/include/gutenprint $OUT/include/
+          (cd stage/gp/share/gutenprint && zip -qr $GITHUB_WORKSPACE/app/src/main/assets/gutenprint-data.zip .)
+          ls -la $OUT/lib $GITHUB_WORKSPACE/app/src/main/assets
+
+      - name: libcanonjni.so (arm64-v8a)
+        run: |
+          set -ex
+          NDK=$ANDROID_NDK_LATEST_HOME
+          cmake -S app/src/main/cpp -B nb \
+            -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Release
+          cmake --build nb
+          J=app/src/main/jniLibs/arm64-v8a
+          mkdir -p $J
+          $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded -o $J/libcanonjni.so nb/libcanonjni.so
+          ls -la $J app/src/main/assets/gutenprint-data.zip
+
+      - name: Commit des binaires
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -f app/src/main/jniLibs/arm64-v8a/libcanonjni.so app/src/main/assets/gutenprint-data.zip
+          git diff --cached --quiet && exit 0
+          git commit -m "Pilote natif prébuilt (Gutenprint) [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin HEAD:"${GITHUB_REF_NAME}"

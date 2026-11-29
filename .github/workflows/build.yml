@@ -22,6 +22,8 @@ jobs:
       # Pilote d'impression libre Gutenprint (GPL v2+), compilé pour Android arm64.
       # En cas d'échec, l'APK est quand même produit, sans le pilote intégré.
       - name: Gutenprint (arm64)
+        # Inutile si le pilote prébuilt est déjà dans le dépôt (workflow native.yml).
+        if: hashFiles('app/src/main/jniLibs/arm64-v8a/libcanonjni.so') == ''
         continue-on-error: true
         run: |
           set -ex
