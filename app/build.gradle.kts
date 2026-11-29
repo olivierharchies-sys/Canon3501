@@ -12,8 +12,8 @@ android {
         applicationId = "be.canonhub"
         minSdk = 29
         targetSdk = 35
-        versionCode = 61
-        versionName = "2.8.0"
+        versionCode = 62
+        versionName = "2.8.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 
