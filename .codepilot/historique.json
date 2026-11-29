@@ -1,5 +1,25 @@
 [
  {
+  "stamp": "2026-11-29_154904",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 18313,
+  "errors": 0,
+  "apk": 96933386,
+  "steps": {
+   "start": 8964,
+   "conf": 4499,
+   "res": 107,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 4215,
+   "sign": 603
+  }
+ },
+ {
   "stamp": "2026-11-29_153208",
   "kind": "build",
   "mode": "local",
