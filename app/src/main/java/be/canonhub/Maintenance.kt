@@ -109,6 +109,9 @@ object CanonTools {
     }
 }
 
+/** Connexion refusée avant tout envoi (imprimante occupée) : la tâche peut être relancée sans doublon. */
+class BusyException(msg: String) : IOException(msg)
+
 /** Protocole réseau propriétaire Canon (port 8611), comme cups-bjnp. */
 object Bjnp {
     private const val PORT = 8611
@@ -172,6 +175,18 @@ object Bjnp {
         return listOfNotNull(st, det.ifEmpty { null }, f["BST"]?.let { "BST $it" }, f["DJS"]?.let { "DJS $it" }).joinToString(" · ")
     }
 
+    /** Attend que l'imprimante ne soit plus en impression (état lu toutes les 2 s, 4 min max), puis 2 s. */
+    fun waitIdle(ip: String, maxMs: Long = 240_000) {
+        val until = System.currentTimeMillis() + maxMs
+        Thread.sleep(2000)
+        while (System.currentTimeMillis() < until) {
+            val st = runCatching { tag(status(ip), "ivec:status").lowercase() }.getOrDefault("")
+            if (st.isNotEmpty() && "print" !in st && "busy" !in st && "process" !in st) break
+            Thread.sleep(2000)
+        }
+        Thread.sleep(2000)
+    }
+
     /** Champs lisibles de l'identifiant (MFG, MDL, CMD…). */
     fun fields(id: String): List<Pair<String, String>> = id.split(';').mapNotNull { f ->
         val k = f.substringBefore(':', "").trim()
@@ -194,7 +209,7 @@ object Bjnp {
                     err = e; s.close(); s = Socket(); Thread.sleep(500)
                 }
             }
-            if (err != null) throw IOException("TCP $PORT fermé : ${err.message}")
+            if (err != null) throw BusyException("TCP $PORT fermé : ${err.message}")
             s.use {
                 it.soTimeout = timeout
                 it.tcpNoDelay = true

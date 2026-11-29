@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 65
-        versionName = "3.1.0"
+        versionName = "3.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -69,6 +69,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.zxing:core:3.5.3")
     // Détection des documents sur la vitre (natif, arm64 seulement via abiFilters).
     implementation("org.opencv:opencv:4.10.0")
 }

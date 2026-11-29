@@ -1,5 +1,185 @@
 [
  {
+  "stamp": "2026-11-29_225648",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 80145,
+  "errors": 0,
+  "apk": 104015533,
+  "steps": {
+   "start": 7148,
+   "conf": 0,
+   "res": 218,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 72636,
+   "sign": 306
+  }
+ },
+ {
+  "stamp": "2026-11-29_221824",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 14270,
+  "errors": 0,
+  "apk": 100750813,
+  "steps": {
+   "start": 3403,
+   "conf": 5999,
+   "res": 108,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 4146,
+   "sign": 712
+  }
+ },
+ {
+  "stamp": "2026-11-29_221255",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 17303,
+  "errors": 0,
+  "apk": 100750813,
+  "steps": {
+   "start": 8774,
+   "conf": 5099,
+   "res": 207,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 2617,
+   "sign": 727
+  }
+ },
+ {
+  "stamp": "2026-11-29_220619",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 86779,
+  "errors": 0,
+  "apk": 100750813,
+  "steps": {
+   "start": 4548,
+   "conf": 1695,
+   "res": 2002,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 67647,
+   "sign": 772
+  }
+ },
+ {
+  "stamp": "2026-11-29_211844",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 100777,
+  "errors": 0,
+  "apk": 100800156,
+  "steps": {
+   "start": 8607,
+   "conf": 13498,
+   "res": 206,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 77876,
+   "sign": 691
+  }
+ },
+ {
+  "stamp": "2026-11-29_203127",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 71509,
+  "errors": 0,
+  "apk": 102479516,
+  "steps": {
+   "start": 6879,
+   "conf": 0,
+   "res": 298,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 63755,
+   "sign": 685
+  }
+ },
+ {
+  "stamp": "2026-11-29_185145",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 62811,
+  "errors": 0,
+  "apk": 102475420,
+  "steps": {
+   "start": 6863,
+   "conf": 0,
+   "res": 1204,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 54159,
+   "sign": 684
+  }
+ },
+ {
+  "stamp": "2026-11-29_184216",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 75503,
+  "errors": 0,
+  "apk": 99751580,
+  "steps": {
+   "start": 5566,
+   "conf": 9598,
+   "res": 12,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 59716,
+   "sign": 706
+  }
+ },
+ {
+  "stamp": "2026-11-29_183519",
+  "kind": "build",
+  "mode": "local",
+  "result": "ok",
+  "ms": 57030,
+  "errors": 0,
+  "apk": 99751580,
+  "steps": {
+   "start": 6357,
+   "conf": 0,
+   "res": 911,
+   "annot": 0,
+   "kotlin": 0,
+   "java": 0,
+   "dex": 0,
+   "pkg": 49261,
+   "sign": 590
+  }
+ },
+ {
   "stamp": "2026-11-29_165414",
   "kind": "build",
   "mode": "local",

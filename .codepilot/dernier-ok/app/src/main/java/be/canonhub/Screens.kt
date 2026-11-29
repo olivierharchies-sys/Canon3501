@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -753,6 +754,54 @@ fun SettingsScreen(m: Modifier, prefs: PrinterPrefs, ip: String, onSave: (String
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { WatchWorker.now(ctx); msg = "Vérification lancée." }) { Text("Vérifier maintenant") }
             Hint("Widget « Canon : encre » disponible sur l'écran d'accueil.")
         }
+
+        BackupSection()
+    }
+}
+
+/** Sauvegarde et restauration de tous les paramètres (fichier JSON). */
+@Composable
+private fun BackupSection() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bmsg by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u ->
+        if (u != null) scope.launch {
+            bmsg = try { withContext(Dispatchers.IO) { Backup.export(ctx, u) } } catch (e: Exception) { "Sauvegarde impossible : ${e.message}" }
+        }
+    }
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) scope.launch {
+            try { pending = withContext(Dispatchers.IO) { Backup.read(ctx, u) } } catch (e: Exception) { bmsg = "Restauration impossible : ${e.message}" }
+        }
+    }
+    pending?.let { o ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Restaurer les réglages ?") },
+            text = { Text(Backup.describe(o) + "\nL'appli va redémarrer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pending = null
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { Backup.restore(ctx, o) }
+                            Backup.restart(ctx)
+                        } catch (e: Exception) { bmsg = "Restauration impossible : ${e.message}" }
+                    }
+                }) { Text("Restaurer") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Annuler") } },
+        )
+    }
+    Section("Sauvegarde des réglages", Icons.Filled.SettingsBackupRestore, sub = "Tous les paramètres dans un fichier") {
+        Hint("Imprimantes, pilote, étalonnage, référence des buses, alertes, préférences. Projets et documents non inclus.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(modifier = Modifier.weight(1f), onClick = { saver.launch(Backup.suggestedName()) }) { Text("Sauvegarder") }
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = { opener.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Restaurer") }
+        }
+        if (bmsg.isNotEmpty()) Text(bmsg, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
