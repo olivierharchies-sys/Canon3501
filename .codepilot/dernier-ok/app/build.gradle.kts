@@ -12,13 +12,15 @@ android {
         applicationId = "be.canonhub"
         minSdk = 29
         targetSdk = 35
-        versionCode = 60
-        versionName = "2.8.0"
+        versionCode = 65
+        versionName = "3.1.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
-    // Pilote Gutenprint (C) : compilé seulement si la CI a préparé app/src/main/cpp/gp.
-    if (file("src/main/cpp/gp/lib/libgutenprint.a").exists()) {
+    // Pilote Gutenprint (C) : prébuilt dans src/main/jniLibs (workflow native.yml, utilisé par CodePilot),
+    // sinon compilé si la CI a préparé app/src/main/cpp/gp. Jamais les deux (doublon libcanonjni.so).
+    val prebuiltJni = file("src/main/jniLibs/arm64-v8a/libcanonjni.so").exists()
+    if (!prebuiltJni && file("src/main/cpp/gp/lib/libgutenprint.a").exists()) {
         externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
         // Même NDK que celui qui a compilé Gutenprint ; le nom du dossier est son numéro de version.
         System.getenv("ANDROID_NDK_LATEST_HOME")?.let { ndkPath = it; ndkVersion = file(it).name }

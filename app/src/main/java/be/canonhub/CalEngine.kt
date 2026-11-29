@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -60,6 +62,69 @@ enum class CalLayout(val label: String) {
 class CalPal(val name: String, bg: Long, ink: Long, accent: Long, weekend: Long, holiday: Long, line: Long) {
     val bg = bg.toInt(); val ink = ink.toInt(); val accent = accent.toInt()
     val weekend = weekend.toInt(); val holiday = holiday.toInt(); val line = line.toInt()
+
+    private fun l(c: Int) = c.toLong() and 0xFFFFFFFFL
+    fun withAccent(a: Int) = CalPal(name, l(bg), l(ink), l(a), l(weekend), l(holiday), l(line))
+
+    /** Fond remplacé : encre et filets corrigés si le contraste ne suffit plus. */
+    fun withBg(b: Int): CalPal {
+        val dark = lum(b) < 0.45f
+        val ok = (lum(ink) < 0.5f) != dark
+        if (ok) return CalPal(name, l(b), l(ink), l(accent), l(weekend), l(holiday), l(line))
+        return CalPal(name, l(b), if (dark) 0xFFF2F2F2 else 0xFF1E1E1E, l(accent),
+            if (dark) 0xFFB5BCCB else 0xFF6B7280, l(holiday), if (dark) 0xFF4A5163 else 0xFFDDDDDD)
+    }
+
+    companion object {
+        fun lum(c: Int) = (0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)) / 255f
+    }
+}
+
+/** Fonds proposés (remplacent celui du thème). */
+val CAL_BGS = listOf(
+    0xFFFFFFFF, 0xFFFFF8F0, 0xFFF4ECD8, 0xFFE9DCC6, 0xFFEFF6FF, 0xFFF0F7EE, 0xFFFDF0F5, 0xFFF5F0FF,
+    0xFFFFF6D6, 0xFF1B1F2A, 0xFF12304A, 0xFF1E3A2B, 0xFF2E2547, 0xFF3B2A20, 0xFF000000,
+)
+
+enum class CalPattern(val label: String) {
+    None("Uni"), Dots("Points"), Polka("Pois"), Stripes("Rayures"), Grid("Quadrillage"),
+    Chevron("Chevrons"), Waves("Vagues"), Confetti("Confettis"),
+}
+
+/** Cadrage libre d'une photo : position (0–1 dans la marge de recadrage) et zoom. */
+data class CalFocus(val x: Float = 0.5f, val y: Float = 0.5f, val zoom: Float = 1f)
+
+/** Zone photo dessinée (mm), pour le cadrage au doigt. [dw]×[dh] = taille de l'image entière à l'écran. */
+class CalHit(val idx: Int, val r: RectF, val dw: Float, val dh: Float)
+
+/** Couleurs d'accent proposées (remplacent celle du thème). */
+val CAL_ACCENTS = listOf(
+    0xFF3D6DF2, 0xFF0A9396, 0xFF12B76A, 0xFF4F7A3A, 0xFFF2A900, 0xFFF79009,
+    0xFFD35400, 0xFFE5484D, 0xFFB3202A, 0xFFFF2E88, 0xFF7B61C9, 0xFF8B5E34, 0xFF000000,
+)
+
+/** Filtres photo (appliqués à toutes les photos, ou à une page). */
+enum class CalFilter(val label: String) {
+    None("Aucun"), BW("N&B"), Sepia("Sépia"), Vivid("Vif"), Soft("Doux"), Warm("Chaud"), Cool("Froid"), Fade("Rétro");
+
+    fun matrix(): ColorMatrix? {
+        fun sat(v: Float) = ColorMatrix().apply { setSaturation(v) }
+        fun scale(r: Float, g: Float, b: Float) = ColorMatrix().apply { setScale(r, g, b, 1f) }
+        fun con(k: Float, add: Float = 0f) = ColorMatrix(floatArrayOf(
+            k, 0f, 0f, 0f, (1 - k) * 128 + add, 0f, k, 0f, 0f, (1 - k) * 128 + add,
+            0f, 0f, k, 0f, (1 - k) * 128 + add, 0f, 0f, 0f, 1f, 0f,
+        ))
+        return when (this) {
+            None -> null
+            BW -> sat(0f).apply { postConcat(con(1.08f)) }
+            Sepia -> sat(0f).apply { postConcat(scale(1.07f, 0.94f, 0.76f)) }
+            Vivid -> sat(1.35f).apply { postConcat(con(1.1f)) }
+            Soft -> sat(0.8f).apply { postConcat(con(0.88f, 10f)) }
+            Warm -> scale(1.08f, 1.0f, 0.88f)
+            Cool -> scale(0.9f, 1.0f, 1.1f)
+            Fade -> sat(0.65f).apply { postConcat(con(0.8f, 14f)); postConcat(scale(1.04f, 1.0f, 0.92f)) }
+        }
+    }
 }
 
 val CAL_PALS = listOf(
@@ -93,7 +158,22 @@ data class CalStyle(
     val font: CalFont = CalFont.Modern,
     val boxes: Boolean = true,
     val weekNums: Boolean = false,
-)
+    /** Accent personnalisé (ARGB), null = celui du thème. */
+    val accent: Long? = null,
+    val filter: CalFilter = CalFilter.None,
+    /** Taille des titres : 0 petit, 1 normal, 2 grand. */
+    val titleSize: Int = 1,
+    /** Semaine commençant le dimanche. */
+    val sunday: Boolean = false,
+    val moon: Boolean = false,
+    /** Fond : couleur (null = thème), motif, photo de la page floutée. */
+    val bg: Long? = null,
+    val pattern: CalPattern = CalPattern.None,
+    val blurBg: Boolean = false,
+) {
+    /** Réglages personnels conservés quand on change de présentation. */
+    fun keep(o: CalStyle) = copy(weekNums = o.weekNums, titleSize = o.titleSize, sunday = o.sunday, moon = o.moon)
+}
 
 class CalPreset(val name: String, val st: CalStyle)
 
@@ -127,7 +207,19 @@ val CAL_PRESETS = listOf(
 )
 
 /** Réglages d'une page : photos (indices), mise en page imposée, recadrage. align : 0 haut, 1 centre, 2 bas. */
-data class CalPage(val photos: List<Int> = emptyList(), val layout: CalLayout? = null, val fit: Boolean = false, val align: Int = 1)
+data class CalPage(
+    val photos: List<Int> = emptyList(), val layout: CalLayout? = null, val fit: Boolean = false, val align: Int = 1,
+    /** Légende sur la photo, filtre propre à la page (null = celui du thème). */
+    val caption: String = "", val filter: CalFilter? = null,
+    /** Cadrage libre par photo (indice global de la photo). */
+    val focus: Map<Int, CalFocus> = emptyMap(),
+) {
+    /** Retire la photo [i] du projet : indices suivants décalés. */
+    fun dropGlobal(i: Int) = copy(
+        photos = photos.filter { it != i }.map { if (it > i) it - 1 else it },
+        focus = focus.filterKeys { it != i }.mapKeys { (k, _) -> if (k > i) k - 1 else k },
+    )
+}
 
 data class CalProj(
     val format: CalFormat = CalFormat.WallA4,
@@ -139,6 +231,10 @@ data class CalProj(
     /** 0 aucun, 1 Belgique, 2 France. */
     val holidays: Int = 1,
     val events: String = "",
+    /** Fêtes et repères : Saint-Valentin, fêtes des mères et pères, changement d'heure… */
+    val feasts: Boolean = false,
+    /** Vacances scolaires : une ligne « jj/mm/aaaa-jj/mm/aaaa Libellé ». */
+    val vac: String = "",
     val cover: Boolean = true,
     val smart: Boolean = true,
     val pages: List<CalPage> = emptyList(),
@@ -206,16 +302,71 @@ object CalDates {
         return m
     }
 
-    /** « 14/02 Anniversaire Léa » ou « 14.02 … » ; récurrent chaque année. */
-    fun events(text: String): Map<Pair<Int, Int>, List<String>> {
-        val re = Regex("""^\s*(\d{1,2})[/.\-](\d{1,2})(?:[/.\-]\d{2,4})?\s+(.+)$""")
-        val out = HashMap<Pair<Int, Int>, MutableList<String>>()
+    /**
+     * « 14/02 Léa » : chaque année. « 14/02/1990 Léa » (année passée) : chaque année avec l'âge.
+     * « 03/06/2027 Mariage » (année du calendrier ou après) : une seule fois.
+     */
+    fun events(text: String, years: IntRange, first: Int): Map<LocalDate, List<String>> {
+        val re = Regex("""^\s*(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?\s+(.+)$""")
+        val out = HashMap<LocalDate, MutableList<String>>()
         text.lines().forEach { l ->
             val g = re.find(l)?.groupValues ?: return@forEach
-            val d = g[1].toInt(); val mo = g[2].toInt()
-            if (mo in 1..12 && d in 1..31) out.getOrPut(mo to d) { mutableListOf() }.add(g[3].trim())
+            val d = g[1].toInt(); val mo = g[2].toInt(); val t = g[4].trim()
+            if (mo !in 1..12 || d !in 1..31) return@forEach
+            val yr = g[3].takeIf { it.isNotEmpty() }?.toInt()?.let { if (it < 100) 2000 + it else it }
+            val once = yr != null && yr >= first
+            for (y in if (yr != null && once) yr..yr else years) {
+                val date = runCatching { LocalDate.of(y, mo, d) }.getOrNull() ?: continue
+                val age = if (yr != null && !once) y - yr else 0
+                out.getOrPut(date) { mutableListOf() }.add(if (age > 0) "$t · $age ans" else t)
+            }
         }
         return out
+    }
+
+    private fun nthSunday(y: Int, m: Int, n: Int): LocalDate {
+        val f = LocalDate.of(y, m, 1)
+        return f.plusDays(((7 - f.dayOfWeek.value) % 7 + (n - 1) * 7).toLong())
+    }
+
+    private fun lastSunday(y: Int, m: Int): LocalDate {
+        val l = LocalDate.of(y, m, 1).plusMonths(1).minusDays(1)
+        return l.minusDays((l.dayOfWeek.value % 7).toLong())
+    }
+
+    /** Fêtes non fériées et repères (règles Belgique, ou France si [country] = 2). */
+    fun feasts(y: Int, country: Int): Map<LocalDate, String> {
+        val e = easter(y)
+        val fr = country == 2
+        val mothers = if (fr) lastSunday(y, 5).let { if (it == e.plusDays(49)) it.plusDays(7) else it } else nthSunday(y, 5, 2)
+        return linkedMapOf(
+            LocalDate.of(y, 1, 6) to "Épiphanie",
+            LocalDate.of(y, 2, 2) to "Chandeleur",
+            LocalDate.of(y, 2, 14) to "Saint-Valentin",
+            e.minusDays(47) to "Mardi gras",
+            lastSunday(y, 3) to "Heure d'été",
+            mothers to "Fête des mères",
+            (if (fr) nthSunday(y, 6, 3) else nthSunday(y, 6, 2)) to "Fête des pères",
+            LocalDate.of(y, 6, 21) to "Été",
+            lastSunday(y, 10) to "Heure d'hiver",
+            LocalDate.of(y, 10, 31) to "Halloween",
+            LocalDate.of(y, 12, 6) to "Saint-Nicolas",
+            LocalDate.of(y, 12, 31) to "Saint-Sylvestre",
+        )
+    }
+
+    private const val SYN = 29.530588853
+    private val REF = LocalDate.of(2000, 1, 6).toEpochDay() + 18.23 / 24.0
+    private fun phase(x: Double) = (((x - REF) / SYN) % 1.0 + 1.0) % 1.0
+
+    /** Phase de lune ce jour-là (approx. ±½ j) : 0 nouvelle, 1 1er quartier, 2 pleine, 3 dernier quartier. */
+    fun moon(d: LocalDate): Int? {
+        val a = phase(d.toEpochDay().toDouble()); val b = phase(d.toEpochDay() + 1.0)
+        for (k in 0..3) {
+            val t = k / 4.0
+            if (if (b >= a) t >= a && t < b else t >= a || t < b) return k
+        }
+        return null
     }
 
     fun week(d: LocalDate) = d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
@@ -300,26 +451,70 @@ object CalEngine {
 
     // ---------- Rendu ----------
 
-    private fun ctxOf(ctx: Context, p: CalProj, ph: List<CalPhoto>, max: Int, cache: Boolean): CalDraw.Env {
+    private fun ctxOf(ctx: Context, p: CalProj, ph: List<CalPhoto>, max: Int, cache: Boolean, hits: MutableList<CalHit>? = null): CalDraw.Env {
         val hol = CalDates.holidays(p.year, p.holidays) + CalDates.holidays(p.year + 1, p.holidays)
         val loaded = HashMap<Int, Bitmap?>()
-        return CalDraw.Env(p, CAL_PALS[p.st.pal.coerceIn(0, CAL_PALS.lastIndex)], hol, CalDates.events(p.events),
+        val years = (p.year - 1)..(p.year + 1)
+        val ev = HashMap<LocalDate, MutableList<String>>()
+        if (p.feasts) years.forEach { y -> CalDates.feasts(y, p.holidays).forEach { (d, t) -> if (d !in hol) ev.getOrPut(d) { mutableListOf() }.add(t) } }
+        CalDates.events(p.events, years, p.year).forEach { (d, l) -> ev.getOrPut(d) { mutableListOf() }.addAll(0, l) }
+        var pal = CAL_PALS[p.st.pal.coerceIn(0, CAL_PALS.lastIndex)]
+        p.st.bg?.let { pal = pal.withBg(it.toInt()) }
+        p.st.accent?.let { pal = pal.withAccent(it.toInt()) }
+        val blurred = HashMap<Int, Bitmap?>()
+        lateinit var env: CalDraw.Env
+        env = CalDraw.Env(p, pal, hol, ev,
             img = { i -> loaded.getOrPut(i) { ph.getOrNull(i)?.let { CalImg.load(ctx, it.uri, max, cache) } } },
             wide = { i -> ph.getOrNull(i)?.wide ?: true },
             count = ph.size,
+            vac = CalVac.days(p.vac, years),
+            blur = { i -> blurred.getOrPut(i) { env.img(i)?.let { CalImg.blur(it) } } },
+            hits = hits,
         )
+        return env
     }
 
     /** Aperçu d'une page, [px] = largeur du plus grand côté. */
-    fun preview(ctx: Context, p: CalProj, ph: List<CalPhoto>, index: Int, px: Int): Bitmap? {
+    fun preview(ctx: Context, p: CalProj, ph: List<CalPhoto>, index: Int, px: Int): Bitmap? = previewHits(ctx, p, ph, index, px)?.first
+
+    /** Aperçu et zones photo (mm) pour le cadrage au doigt. */
+    fun previewHits(ctx: Context, p: CalProj, ph: List<CalPhoto>, index: Int, px: Int): Pair<Bitmap, List<CalHit>>? {
         val sl = slots(p); val s = sl.getOrNull(index) ?: return null
         val f = p.format
         val k = px / maxOf(f.w, f.h)
         val b = Bitmap.createBitmap((f.w * k).toInt().coerceAtLeast(1), (f.h * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(b); c.scale(k, k)
-        val env = ctxOf(ctx, p, ph, if (px > 500) 900 else 320, true)
+        val hits = mutableListOf<CalHit>()
+        val env = ctxOf(ctx, p, ph, if (px > 500) 900 else 320, true, hits)
         CalDraw.page(c, f.w, f.h, env, s, p.page(index))
-        return b
+        return b to hits
+    }
+
+    /** Pages en JPEG au format réel (imprimeur), [dpi] inscrit dans le fichier. */
+    suspend fun jpegs(ctx: Context, p: CalProj, ph: List<CalPhoto>, dpi: Int, onStep: (String) -> Unit, sink: suspend (String, ByteArray) -> Unit) {
+        val f = p.format; val sl = slots(p)
+        val k = dpi / 25.4f
+        val bw = (f.w * k).toInt(); val bh = (f.h * k).toInt()
+        val max = maxOf(bw, bh).coerceAtMost(3600)
+        sl.indices.forEach { i ->
+            onStep("Image ${i + 1}/${sl.size}…")
+            val b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val bytes = try {
+                val c = Canvas(b); c.scale(k, k)
+                CalDraw.page(c, f.w, f.h, ctxOf(ctx, p, ph, max, false), sl[i], p.page(i))
+                java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+            } finally { b.recycle() }
+            jfifDpi(bytes, dpi)
+            val lab = label(sl[i]).replace(Regex("[^A-Za-z0-9À-ÿ]+"), "")
+            sink("%02d-%s".format(i + 1, lab), bytes)
+        }
+    }
+
+    /** Densité JFIF (points par pouce) pour que l'imprimeur lise la bonne taille. */
+    private fun jfifDpi(b: ByteArray, dpi: Int) {
+        if (b.size < 18 || b[2] != 0xFF.toByte() || b[3] != 0xE0.toByte() || String(b, 6, 4, Charsets.US_ASCII) != "JFIF") return
+        b[13] = 1
+        b[14] = (dpi shr 8).toByte(); b[15] = dpi.toByte(); b[16] = (dpi shr 8).toByte(); b[17] = dpi.toByte()
     }
 
     /**
@@ -400,6 +595,14 @@ object CalImg {
         } ?: 0
     }.getOrDefault(0)
 
+    /** Flou fort et léger : réduction extrême puis agrandissements lissés. */
+    fun blur(b: Bitmap): Bitmap {
+        val k = 20f / maxOf(b.width, b.height)
+        val t = Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
+        val m = Bitmap.createScaledBitmap(t, t.width * 4, t.height * 4, true)
+        return Bitmap.createScaledBitmap(m, t.width * 18, t.height * 18, true)
+    }
+
     fun load(ctx: Context, uri: Uri, max: Int, cache: Boolean = true): Bitmap? {
         val key = "$uri@$max"
         if (cache) this.cache.get(key)?.let { return it }
@@ -427,8 +630,11 @@ object CalImg {
 
 object CalDraw {
     class Env(
-        val p: CalProj, val pal: CalPal, val hol: Map<LocalDate, String>, val ev: Map<Pair<Int, Int>, List<String>>,
+        val p: CalProj, val pal: CalPal, val hol: Map<LocalDate, String>, val ev: Map<LocalDate, List<String>>,
         val img: (Int) -> Bitmap?, val wide: (Int) -> Boolean, val count: Int,
+        val vac: Map<LocalDate, String> = emptyMap(),
+        val blur: (Int) -> Bitmap? = { null },
+        val hits: MutableList<CalHit>? = null,
     )
 
     private fun paint(color: Int, size: Float, face: Typeface? = null, align: Paint.Align = Paint.Align.LEFT) =
@@ -485,7 +691,7 @@ object CalDraw {
         }
     }
 
-    fun photo(c: Canvas, e: Env, b: Bitmap?, r: RectF, cfg: CalPage, shape: Shape = Shape.Rect, rad: Float = 0f) {
+    fun photo(c: Canvas, e: Env, b: Bitmap?, r: RectF, cfg: CalPage, shape: Shape = Shape.Rect, rad: Float = 0f, idx: Int = -1) {
         c.save()
         c.clipPath(clipPath(r, shape, rad))
         if (b == null) {
@@ -495,16 +701,19 @@ object CalDraw {
         } else {
             val bw = b.width.toFloat(); val bh = b.height.toFloat()
             val pnt = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            (cfg.filter ?: e.p.st.filter).matrix()?.let { pnt.colorFilter = ColorMatrixColorFilter(it) }
             if (cfg.fit) {
                 c.drawRect(r, Paint().apply { color = e.pal.line })
                 val s = minOf(r.width() / bw, r.height() / bh)
                 val dw = bw * s; val dh = bh * s
                 c.drawBitmap(b, null, RectF(r.centerX() - dw / 2, r.centerY() - dh / 2, r.centerX() + dw / 2, r.centerY() + dh / 2), pnt)
             } else {
-                val s = maxOf(r.width() / bw, r.height() / bh)
+                val fo = cfg.focus[idx]
+                val s = maxOf(r.width() / bw, r.height() / bh) * (fo?.zoom ?: 1f).coerceIn(1f, 4f)
                 val sw = r.width() / s; val sh = r.height() / s
-                val a = cfg.align.coerceIn(0, 2) / 2f
-                val sx = (bw - sw) / 2; val sy = (bh - sh) * a
+                val sx = (bw - sw) * (fo?.x ?: 0.5f).coerceIn(0f, 1f)
+                val sy = (bh - sh) * (fo?.y ?: (cfg.align.coerceIn(0, 2) / 2f)).coerceIn(0f, 1f)
+                if (idx >= 0) e.hits?.add(CalHit(idx, RectF(r), bw * s, bh * s))
                 c.drawBitmap(b, Rect(sx.toInt(), sy.toInt(), (sx + sw).toInt(), (sy + sh).toInt()), r, pnt)
             }
         }
@@ -543,8 +752,37 @@ object CalDraw {
 
     private fun photos(c: Canvas, e: Env, cfg: CalPage, r: RectF, gap: Float, shape: Shape, rad: Float) {
         val ids = cfg.photos.take(6)
-        if (ids.isEmpty()) { photo(c, e, null, r, cfg, shape, rad); return }
-        split(r, ids.size, gap).zip(ids).forEach { (rr, i) -> photo(c, e, e.img(i), rr, cfg, if (ids.size > 1 && shape == Shape.Circle) Shape.Round else shape, rad) }
+        if (ids.isEmpty()) photo(c, e, null, r, cfg, shape, rad)
+        else split(r, ids.size, gap).zip(ids).forEach { (rr, i) -> photo(c, e, e.img(i), rr, cfg, if (ids.size > 1 && shape == Shape.Circle) Shape.Round else shape, rad, i) }
+        if (cfg.caption.isNotBlank()) caption(c, e, r, cfg.caption.trim(), shape == Shape.Circle || shape == Shape.Arch)
+    }
+
+    /** Légende dans une pastille : en haut à gauche, ou en bas au centre (médaillon, arche). */
+    private fun caption(c: Canvas, e: Env, r: RectF, t: String, bottom: Boolean) {
+        val s = minOf(r.height() * 0.06f, r.width() * 0.05f).coerceAtLeast(1.4f)
+        val p = paint(android.graphics.Color.WHITE, s, e.p.st.font.face(false), Paint.Align.LEFT)
+        val pad = s * 0.55f; val m = s * 0.7f
+        val txt = fit(p, t, r.width() * (if (bottom) 0.6f else 0.88f) - 2 * pad)
+        val tw = p.measureText(txt); val bh = s * 1.55f
+        val box = if (bottom) RectF(r.centerX() - tw / 2 - pad, r.bottom - m - bh, r.centerX() + tw / 2 + pad, r.bottom - m)
+            else RectF(r.left + m, r.top + m, r.left + m + tw + 2 * pad, r.top + m + bh)
+        c.drawRoundRect(box, bh / 2, bh / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C000000.toInt() })
+        c.drawText(txt, box.left + pad, box.bottom - bh * 0.3f, p)
+    }
+
+    private fun tk(e: Env) = listOf(0.8f, 1f, 1.25f)[e.p.st.titleSize.coerceIn(0, 2)]
+
+    /** Pictogramme de lune : plein = nouvelle, vide = pleine, demi = quartiers. */
+    private fun moonIcon(c: Canvas, x: Float, y: Float, r: Float, k: Int, ink: Int) {
+        val st = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = r * 0.2f; color = ink }
+        val fl = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }
+        val o = RectF(x - r, y - r, x + r, y + r)
+        when (k) {
+            0 -> c.drawCircle(x, y, r, fl)
+            2 -> c.drawCircle(x, y, r, st)
+            1 -> { c.drawCircle(x, y, r, st); c.drawArc(o, 90f, 180f, true, fl) }
+            else -> { c.drawCircle(x, y, r, st); c.drawArc(o, -90f, 180f, true, fl) }
+        }
     }
 
     /** Mise en page effective : collage si plusieurs photos, côte à côte si l'orientation ne colle pas. */
@@ -564,6 +802,7 @@ object CalDraw {
 
     fun page(c: Canvas, w: Float, h: Float, e: Env, s: CalSlot, cfg: CalPage) {
         c.drawRect(0f, 0f, w, h, Paint().apply { color = e.pal.bg })
+        background(c, w, h, e, cfg)
         when (s) {
             CalSlot.Cover -> cover(c, w, h, e, cfg)
             is CalSlot.Month -> month(c, w, h, e, s.y, s.m, cfg)
@@ -571,6 +810,82 @@ object CalDraw {
             is CalSlot.Week -> week(c, w, h, e, s.monday, cfg)
             is CalSlot.Card -> card(c, w, h, e, cfg)
             CalSlot.Back -> back(c, w, h, e)
+        }
+    }
+
+    /** Fond : photo de la page floutée, puis motif. */
+    private fun background(c: Canvas, w: Float, h: Float, e: Env, cfg: CalPage) {
+        val st = e.p.st
+        if (st.blurBg) cfg.photos.firstOrNull()?.let { e.blur(it) }?.let { b ->
+            val s = maxOf(w / b.width, h / b.height)
+            val dw = b.width * s; val dh = b.height * s
+            c.drawBitmap(b, null, RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawRect(0f, 0f, w, h, Paint().apply { color = alpha(e.pal.bg, 150) })
+        }
+        if (st.pattern == CalPattern.None) return
+        val col = alpha(e.pal.accent, 40)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.STROKE; strokeWidth = minOf(w, h) / 300f }
+        val step = minOf(w, h) / 22f
+        when (st.pattern) {
+            CalPattern.Dots -> { var y = step / 2; while (y < h) { var x = step / 2; while (x < w) { c.drawCircle(x, y, step * 0.08f, fill); x += step }; y += step } }
+            CalPattern.Polka -> {
+                var y = step / 2; var row = 0
+                while (y < h + step) { var x = if (row % 2 == 0) step / 2 else step * 1.5f; while (x < w + step) { c.drawCircle(x, y, step * 0.22f, fill); x += step * 2 }; y += step; row++ }
+            }
+            CalPattern.Stripes -> {
+                stroke.strokeWidth = step * 0.22f
+                var x = -h; while (x < w) { c.drawLine(x, h, x + h, 0f, stroke); x += step }
+            }
+            CalPattern.Grid -> {
+                val g = step * 0.6f
+                var x = 0f; while (x < w) { c.drawLine(x, 0f, x, h, stroke); x += g }
+                var y = 0f; while (y < h) { c.drawLine(0f, y, w, y, stroke); y += g }
+            }
+            CalPattern.Chevron -> {
+                stroke.strokeWidth = step * 0.12f
+                var y = 0f
+                while (y < h + step) {
+                    val pa = Path(); var x = 0f; pa.moveTo(0f, y)
+                    while (x < w) { pa.lineTo(x + step / 2, y - step * 0.35f); pa.lineTo(x + step, y); x += step }
+                    c.drawPath(pa, stroke); y += step
+                }
+            }
+            CalPattern.Waves -> {
+                stroke.strokeWidth = step * 0.1f
+                var y = step / 2
+                while (y < h + step) {
+                    val pa = Path(); pa.moveTo(0f, y); var x = 0f
+                    while (x < w) { pa.quadTo(x + step / 2, y - step * 0.3f, x + step, y); pa.quadTo(x + step * 1.5f, y + step * 0.3f, x + step * 2, y); x += step * 2 }
+                    c.drawPath(pa, stroke); y += step
+                }
+            }
+            CalPattern.Confetti -> {
+                val rnd = java.util.Random(7L)
+                val cols = listOf(e.pal.accent, e.pal.holiday, e.pal.weekend)
+                repeat((w * h / (step * step) * 0.7f).toInt()) {
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(cols[rnd.nextInt(3)], 60) }
+                    val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h; val r = step * (0.08f + rnd.nextFloat() * 0.12f)
+                    if (rnd.nextBoolean()) c.drawCircle(x, y, r, p)
+                    else { c.save(); c.rotate(rnd.nextFloat() * 180f, x, y); c.drawRect(x - r * 1.6f, y - r * 0.5f, x + r * 1.6f, y + r * 0.5f, p); c.restore() }
+                }
+            }
+            CalPattern.None -> {}
+        }
+    }
+
+    /** Bandeau de vacances sous la case (libellé au début de chaque tronçon). */
+    private fun vacBand(c: Canvas, e: Env, date: LocalDate, col: Int, cx: Float, cy: Float, cw: Float, ch: Float) {
+        val lab = e.vac[date] ?: return
+        val bh = minOf(ch * 0.16f, cw * 0.2f)
+        val r = RectF(cx, cy + ch - bh, cx + cw, cy + ch)
+        c.drawRect(r, Paint().apply { color = alpha(e.pal.accent, 70) })
+        val prev = e.vac[date.minusDays(1)]
+        if (prev != lab || col == 0) {
+            var run = 1
+            while (col + run < 7 && e.vac[date.plusDays(run.toLong())] == lab) run++
+            val p = paint(e.pal.ink, bh * 0.72f, e.p.st.font.face(false))
+            c.drawText(fit(p, lab, cw * run - bh * 0.6f), cx + bh * 0.3f, r.bottom - bh * 0.24f, p)
         }
     }
 
@@ -635,7 +950,7 @@ object CalDraw {
     }
 
     private fun titleAndGrid(c: Canvas, e: Env, r: RectF, y: Int, m: Int, ink: Int = e.pal.ink, align: Paint.Align = Paint.Align.LEFT) {
-        val ts = minOf(r.height() * 0.13f, r.width() * 0.1f)
+        val ts = minOf(r.height() * 0.13f, r.width() * 0.1f) * tk(e)
         val base = r.top + ts
         val x = when (align) { Paint.Align.CENTER -> r.centerX(); Paint.Align.RIGHT -> r.right; else -> r.left }
         monthTitle(c, e, CalDates.cap(CalDates.MONTHS[m - 1]), y, x, base, ts, r.width(), ink, e.pal.accent, align)
@@ -668,7 +983,7 @@ object CalDraw {
                 val ss = minOf(w, h) * 0.3f
                 val pr = RectF(w - mg - ss, mg, w - mg, mg + ss)
                 if (cfg.photos.isNotEmpty()) photos(c, e, cfg, pr, mg * 0.15f, Shape.Round, mg * 0.3f)
-                val ts = ss * 0.3f
+                val ts = ss * 0.3f * tk(e)
                 text(c, "%02d".format(m), mg, mg + ts * 1.1f, ts * 1.3f, pal.accent, e.p.st.font.face(), Paint.Align.LEFT, pr.left - 2 * mg)
                 monthTitle(c, e, CalDates.cap(CalDates.MONTHS[m - 1]), y, mg, mg + ss * 0.85f, ts * 0.9f, pr.left - 2 * mg, pal.ink, pal.weekend)
                 grid(c, e, RectF(mg, mg + ss + mg * 0.6f, w - mg, h - mg), y, m, pal.ink)
@@ -678,7 +993,7 @@ object CalDraw {
                 val pr = if (land) RectF(mg, mg, w * 0.52f, h - mg) else RectF(mg, mg, w - mg, h * 0.58f)
                 c.drawRect(RectF(pr.left - 1.2f, pr.top - 1.2f, pr.right + 1.2f, pr.bottom + 1.2f), Paint().apply { color = android.graphics.Color.WHITE })
                 photos(c, e, cfg, pr, 1.2f, Shape.Rect, 0f)
-                val ts = minOf(w, h) * 0.075f
+                val ts = minOf(w, h) * 0.075f * tk(e)
                 val sh = paint(0x66000000, ts, e.p.st.font.face())
                 c.drawText(CalDates.cap(CalDates.MONTHS[m - 1]), pr.left + mg * 0.6f + 0.4f, pr.bottom - mg * 0.6f + 0.4f, sh)
                 text(c, CalDates.cap(CalDates.MONTHS[m - 1]), pr.left + mg * 0.6f, pr.bottom - mg * 0.6f, ts, android.graphics.Color.WHITE, e.p.st.font.face(), Paint.Align.LEFT, pr.width() - mg)
@@ -694,7 +1009,7 @@ object CalDraw {
                 photos(c, e, cfg, pr, 0.6f, Shape.Rect, 0f)
                 val gp = Paint().apply { shader = LinearGradient(0f, pr.bottom - pr.height() * 0.4f, 0f, pr.bottom, 0x00000000, 0x99000000.toInt(), Shader.TileMode.CLAMP) }
                 c.drawRect(RectF(pr.left, pr.bottom - pr.height() * 0.4f, pr.right, pr.bottom), gp)
-                val ts = minOf(w, h) * 0.12f
+                val ts = minOf(w, h) * 0.12f * tk(e)
                 text(c, "$y", pr.left + mg, pr.bottom - mg - ts * 1.05f, ts * 0.35f, alpha(android.graphics.Color.WHITE, 220), e.p.st.font.face(false), Paint.Align.LEFT, 0f)
                 text(c, CalDates.MONTHS[m - 1].uppercase(), pr.left + mg, pr.bottom - mg, ts, android.graphics.Color.WHITE, e.p.st.font.face(), Paint.Align.LEFT, pr.width() - 2 * mg)
                 val r = if (land) RectF(pr.right + mg, mg, w - mg, h - mg) else RectF(mg, pr.bottom + mg * 0.5f, w - mg, h - mg * 0.7f)
@@ -717,7 +1032,8 @@ object CalDraw {
     fun grid(c: Canvas, e: Env, r: RectF, y: Int, m: Int, ink: Int) {
         val pal = e.pal; val st = e.p.st
         val first = LocalDate.of(y, m, 1)
-        val off = first.dayOfWeek.value - 1
+        val ws = if (st.sunday) 6 else 0
+        val off = (first.dayOfWeek.value - 1 - ws + 7) % 7
         val len = first.lengthOfMonth()
         val rows = (off + len + 6) / 7
         val wnw = if (st.weekNums) r.width() * 0.06f else 0f
@@ -727,25 +1043,32 @@ object CalDraw {
         val face = st.font.face(false)
         val bold = st.font.face(true)
         val weekendInk = pal.weekend
-        DAYS.forEachIndexed { i, d ->
-            text(c, d, r.left + wnw + i * cw + cw / 2, r.top + head * 0.72f, head * 0.62f, if (i >= 5) weekendInk else pal.accent, bold, Paint.Align.CENTER, cw)
+        for (i in 0 until 7) {
+            val dw = (i + ws) % 7
+            text(c, DAYS[dw], r.left + wnw + i * cw + cw / 2, r.top + head * 0.72f, head * 0.62f, if (dw >= 5) weekendInk else pal.accent, bold, Paint.Align.CENTER, cw)
         }
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.line; style = Paint.Style.STROKE; strokeWidth = maxOf(0.18f, minOf(cw, ch) * 0.012f) }
         if (st.weekNums) for (row in 0 until rows) {
-            val mon = first.minusDays(off.toLong()).plusDays(row * 7L)
+            val mon = first.minusDays(off.toLong()).plusDays(row * 7L + if (st.sunday) 1 else 0)
             text(c, "${CalDates.week(mon)}", r.left + wnw * 0.5f, r.top + head + row * ch + minOf(ch, cw) * 0.3f, minOf(ch, wnw) * 0.42f, weekendInk, face, Paint.Align.CENTER, wnw)
         }
         for (d in 1..len) {
             val idx = off + d - 1; val col = idx % 7; val row = idx / 7
+            val we = (col + ws) % 7 >= 5
             val cx = r.left + wnw + col * cw; val cy = r.top + head + row * ch
             val date = LocalDate.of(y, m, d)
             val hol = e.hol[date]
-            val ev = e.ev[m to d]
-            val color = when { hol != null -> pal.holiday; col >= 5 -> weekendInk; else -> ink }
+            val ev = e.ev[date]
+            val color = when { hol != null -> pal.holiday; we -> weekendInk; else -> ink }
+            vacBand(c, e, date, col, cx, cy, cw, ch)
+            if (st.moon) CalDates.moon(date)?.let { k ->
+                val mr = minOf(cw, ch) * (if (st.boxes) 0.075f else 0.06f)
+                moonIcon(c, cx + cw - mr * 2.2f, cy + mr * 2.2f, mr, k, alpha(ink, 170))
+            }
             val note = listOfNotNull(hol) + ev.orEmpty()
             if (st.boxes) {
                 val cell = RectF(cx, cy, cx + cw, cy + ch)
-                if (col >= 5 || hol != null) c.drawRect(cell, Paint().apply { this.color = alpha(if (hol != null) pal.holiday else pal.weekend, 20) })
+                if (we || hol != null) c.drawRect(cell, Paint().apply { this.color = alpha(if (hol != null) pal.holiday else pal.weekend, 20) })
                 c.drawRect(cell, line)
                 val ns = minOf(ch * 0.3f, cw * 0.3f)
                 text(c, "$d", cx + cw * 0.08f, cy + ns * 1.1f, ns, color, bold, Paint.Align.LEFT, 0f)
@@ -779,13 +1102,15 @@ object CalDraw {
         val g = RectF(r.left, r.top + ts * 1.4f, r.right, r.bottom)
         val cw = g.width() / 7; val ch = g.height() / 7
         val s = minOf(cw, ch) * 0.62f
-        DAYS.forEachIndexed { i, d -> text(c, d, g.left + i * cw + cw / 2, g.top + ch * 0.75f, s * 0.9f, if (i >= 5) pal.weekend else ink, f.face(true), Paint.Align.CENTER, 0f) }
-        val first = LocalDate.of(y, m, 1); val off = first.dayOfWeek.value - 1
+        val ws = if (e.p.st.sunday) 6 else 0
+        for (i in 0 until 7) { val dw = (i + ws) % 7; text(c, DAYS[dw], g.left + i * cw + cw / 2, g.top + ch * 0.75f, s * 0.9f, if (dw >= 5) pal.weekend else ink, f.face(true), Paint.Align.CENTER, 0f) }
+        val first = LocalDate.of(y, m, 1); val off = (first.dayOfWeek.value - 1 - ws + 7) % 7
         for (d in 1..first.lengthOfMonth()) {
             val idx = off + d - 1; val col = idx % 7; val row = idx / 7 + 1
             val date = LocalDate.of(y, m, d)
-            val color = when { e.hol.containsKey(date) -> pal.holiday; col >= 5 -> pal.weekend; else -> ink }
-            text(c, "$d", g.left + col * cw + cw / 2, g.top + row * ch + ch * 0.75f, s, color, f.face(e.ev.containsKey(m to d)), Paint.Align.CENTER, 0f)
+            val color = when { e.hol.containsKey(date) -> pal.holiday; (col + ws) % 7 >= 5 -> pal.weekend; else -> ink }
+            if (e.vac.containsKey(date)) c.drawRect(g.left + col * cw, g.top + row * ch + ch * 0.86f, g.left + (col + 1) * cw, g.top + row * ch + ch, Paint().apply { this.color = alpha(pal.accent, 90) })
+            text(c, "$d", g.left + col * cw + cw / 2, g.top + row * ch + ch * 0.75f, s, color, f.face(e.ev.containsKey(date)), Paint.Align.CENTER, 0f)
         }
     }
 
@@ -889,7 +1214,7 @@ object CalDraw {
                 val s = minOf(cw * 0.22f, g.height() * 0.13f)
                 text(c, CalDates.DAYS_LONG[i].take(3) + ".", cell.left + cw * 0.08f, cell.top + s * 1.1f, s * 0.8f, col, f.face(false), Paint.Align.LEFT, cw * 0.9f)
                 text(c, "${d.dayOfMonth}", cell.left + cw * 0.08f, cell.top + s * 2.4f, s * 1.3f, col, f.face(), Paint.Align.LEFT, 0f)
-                (listOfNotNull(hol) + e.ev[d.monthValue to d.dayOfMonth].orEmpty()).take(3).forEachIndexed { k, t ->
+                (listOfNotNull(hol) + e.ev[d].orEmpty() + listOfNotNull(e.vac[d]?.takeIf { e.vac[d.minusDays(1)] != it || i == 0 })).take(3).forEachIndexed { k, t ->
                     val pp = paint(pal.accent, s * 0.62f, f.face(false))
                     c.drawText(fit(pp, t, cw * 0.86f), cell.left + cw * 0.08f, cell.top + s * 3.3f + k * s * 0.8f, pp)
                 }
@@ -914,7 +1239,7 @@ object CalDraw {
                 val s = rh * 0.42f
                 text(c, "${d.dayOfMonth}", r.left, yb + rh * 0.68f, s * 1.2f, col, f.face(), Paint.Align.LEFT, 0f)
                 text(c, CalDates.DAYS_LONG[i], r.left + s * 1.6f, yb + rh * 0.62f, s * 0.75f, col, f.face(false), Paint.Align.LEFT, r.width() * 0.3f)
-                val note = (listOfNotNull(hol) + e.ev[d.monthValue to d.dayOfMonth].orEmpty()).joinToString(" · ")
+                val note = (listOfNotNull(hol) + e.ev[d].orEmpty() + listOfNotNull(e.vac[d]?.takeIf { e.vac[d.minusDays(1)] != it || i == 0 })).joinToString(" · ")
                 if (note.isNotEmpty()) {
                     val pp = paint(pal.accent, s * 0.7f, f.face(false), Paint.Align.RIGHT)
                     c.drawText(fit(pp, note, r.width() * 0.5f), r.right, yb + rh * 0.62f, pp)
@@ -1000,7 +1325,8 @@ object CalAssist {
             }
             CalKind.Pocket -> sl.indices.forEach { i -> if (sl[i] is CalSlot.Card) pages[i] = CalPage(listOf(order[i % order.size])) }
         }
-        return p.copy(pages = pages)
+        // Légendes et filtres de page conservés.
+        return p.copy(pages = pages.mapIndexed { i, pg -> p.page(i).let { o -> pg.copy(caption = o.caption, filter = o.filter, focus = o.focus.filterKeys { it in pg.photos }) } })
     }
 
     /** Thème conseillé selon les teintes des photos. */

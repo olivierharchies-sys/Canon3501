@@ -280,11 +280,17 @@ fun orientIcon(o: Orient): ImageVector = when (o) {
 }
 
 @Composable
-fun PrintScreen(m: Modifier, prefs: PrinterPrefs, ip: String, shared: Uri?, clearShared: () -> Unit) {
+fun PrintScreen(
+    m: Modifier, prefs: PrinterPrefs, ip: String, shared: Uri?,
+    /** Retour à l'éditeur d'origine (calendrier) pour modifier le document. */
+    onEdit: (() -> Unit)? = null, editLabel: String = "Modifier",
+    clearShared: () -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<Uri?>(null) }
-    LaunchedEffect(shared) { if (shared != null) { file = shared; clearShared() } }
+    var editable by remember { mutableStateOf(false) }
+    LaunchedEffect(shared) { if (shared != null) { file = shared; editable = onEdit != null; clearShared() } }
     val info by produceState<DocInfo?>(null, file) {
         value = null
         value = file?.let { u -> withContext(Dispatchers.IO) { docInfo(ctx, u) } }
@@ -387,7 +393,7 @@ fun PrintScreen(m: Modifier, prefs: PrinterPrefs, ip: String, shared: Uri?, clea
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { file = uri; verso = null; msg = "" }
+        if (uri != null) { file = uri; verso = null; msg = ""; editable = false }
     }
     fun pick() = picker.launch(arrayOf("application/pdf", "image/*"))
 
@@ -442,7 +448,10 @@ fun PrintScreen(m: Modifier, prefs: PrinterPrefs, ip: String, shared: Uri?, clea
                 (if (opts.color) "Couleur" else "N&B"),
             Icons.Filled.Print, Brand.Print,
         )
-        DocCard(info, file != null, ::pick) { file = null; verso = null; msg = "" }
+        DocCard(info, file != null, ::pick) { file = null; verso = null; msg = ""; editable = false }
+        if (editable && onEdit != null && file != null) OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Edit, null); Spacer(Modifier.width(6.dp)); Text(editLabel)
+        }
 
         Section("Envoyer avec", Icons.Filled.Tune, sub = route.sub) {
             ChoiceGrid(

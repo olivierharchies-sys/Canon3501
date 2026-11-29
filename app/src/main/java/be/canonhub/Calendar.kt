@@ -13,6 +13,21 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.filled.BeachAccess
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,6 +103,8 @@ object CalStore {
     var why by mutableStateOf<String?>(null)
     var composed by mutableStateOf(false)
     var sheets by mutableStateOf(true)
+    var name by mutableStateOf("")
+    var dpi by mutableIntStateOf(300)
 }
 
 private val CalBrand = Brand.Calendar
@@ -137,7 +154,7 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
         var np = CalAssist.compose(s.proj, s.photos)
         if (suggest && s.photos.isNotEmpty()) {
             val (i, why) = CalAssist.suggest(s.photos)
-            np = np.copy(st = CAL_PRESETS[i].st.copy(weekNums = np.st.weekNums), preset = i)
+            np = np.copy(st = CAL_PRESETS[i].st.keep(np.st), preset = i)
             s.why = why
         }
         s.proj = np
@@ -147,6 +164,7 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        uris.forEach { CalProjects.persist(ctx, it) }
         scope.launch {
             busy = true; msg = "Analyse de ${uris.size} photo(s)…"
             val known = s.photos.map { it.uri }.toSet()
@@ -173,13 +191,86 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
     }
 
     val tips = remember(p, photos) { CalAssist.tips(p, photos) }
-    val preview by produceState<Bitmap?>(null, p, photos, sel) {
-        value = withContext(Dispatchers.Default) { CalEngine.preview(ctx, p, photos, sel, 1000) }
+    val pv by produceState<Pair<Bitmap, List<CalHit>>?>(null, p, photos, sel) {
+        value = withContext(Dispatchers.Default) { CalEngine.previewHits(ctx, p, photos, sel, 1000) }
+    }
+    val preview = pv?.first
+    val hitsNow by rememberUpdatedState(pv?.second.orEmpty())
+    var drag by remember { mutableStateOf(false) }
+    var boxW by remember { mutableIntStateOf(1) }
+    var saved by remember { mutableStateOf(CalProjects.list(ctx)) }
+    var confirmDel by remember { mutableStateOf<String?>(null) }
+
+    fun projName() = s.name.trim().ifBlank { p.title.trim().ifBlank { "Calendrier ${p.year}" } }
+
+    fun saveProj() {
+        scope.launch {
+            busy = true; msg = "Enregistrement du projet…"
+            msg = try {
+                val nm = projName()
+                s.photos = withContext(Dispatchers.IO) { CalProjects.save(ctx, nm, s.proj, s.photos) }
+                s.name = nm
+                saved = withContext(Dispatchers.IO) { CalProjects.list(ctx) }
+                "Projet « $nm » enregistré."
+            } catch (e: Throwable) { "Échec : ${e.message ?: e.javaClass.simpleName}" }
+            busy = false
+        }
+    }
+
+    fun openProj(sv: CalSaved) {
+        scope.launch {
+            busy = true; msg = "Ouverture…"
+            msg = try {
+                val (nm, np, ph) = withContext(Dispatchers.IO) { CalProjects.load(sv) }
+                val lost = withContext(Dispatchers.IO) {
+                    ph.count { x -> runCatching { ctx.contentResolver.openInputStream(x.uri)?.close() != null }.getOrDefault(false).not() }
+                }
+                s.photos = ph; s.proj = np; s.name = nm; s.composed = true; s.sel = 0; s.why = null
+                if (lost > 0) "« $nm » ouvert : $lost photo(s) introuvable(s), remplacez-les." else "« $nm » ouvert."
+            } catch (e: Throwable) { "Échec : ${e.message ?: e.javaClass.simpleName}" }
+            busy = false
+        }
+    }
+
+    /** Vacances officielles téléchargées ; repli sur le calcul hors ligne. */
+    fun fetchVac(kind: Int) {
+        scope.launch {
+            busy = true; msg = "Téléchargement des vacances officielles…"
+            val pp = s.proj
+            msg = try {
+                val (txt, nb) = withContext(Dispatchers.IO) { CalVac.fetch(kind, pp.year, pp.start) }
+                s.proj = s.proj.copy(vac = txt)
+                "$nb période(s) officielle(s) ${if (kind == 1) "FWB" else "flamandes"} mises à jour" +
+                    (if (txt.contains("(estimé)")) " ; années non publiées : estimées." else ".")
+            } catch (e: Throwable) {
+                s.proj = s.proj.copy(vac = CalVac.preset(kind, pp.year, pp.start))
+                "Hors ligne ou indisponible (${e.message ?: e.javaClass.simpleName}) : dates calculées, à vérifier."
+            }
+            busy = false
+        }
+    }
+
+    fun exportJpeg() {
+        scope.launch {
+            busy = true; msg = "Export des images…"
+            msg = try {
+                val folder = "Calendriers/" + projName().replace(Regex("""[\\/:*?"<>|]"""), "_")
+                var k = 0
+                withContext(Dispatchers.IO) {
+                    CalEngine.jpegs(ctx, s.proj, s.photos, s.dpi, { t -> scope.launch { msg = t } }) { nm, bytes ->
+                        Output.save(ctx, OutType.JPEG, folder, nm) { it.write(bytes) }; k++
+                    }
+                }
+                "$k image(s) JPEG ${s.dpi} ppp : Images/Canon/$folder"
+            } catch (e: OutOfMemoryError) { "Mémoire insuffisante : essayez 200 ppp." }
+            catch (e: Throwable) { "Échec : ${e.message ?: e.javaClass.simpleName}" }
+            busy = false
+        }
     }
     val thumbSlot = slots.indexOfFirst { it is CalSlot.Month || it is CalSlot.YearPage || it is CalSlot.Week || it is CalSlot.Card }.coerceAtLeast(0)
-    val presetThumbs by produceState<List<Bitmap?>>(emptyList(), p.format, p.year, p.start, p.cover, p.holidays, p.page(thumbSlot), photos.size) {
+    val presetThumbs by produceState<List<Bitmap?>>(emptyList(), p.format, p.year, p.start, p.cover, p.holidays, p.page(thumbSlot).copy(focus = emptyMap(), caption = ""), photos.size, CalStyle().keep(p.st)) {
         value = withContext(Dispatchers.Default) {
-            CAL_PRESETS.map { pr -> runCatching { CalEngine.preview(ctx, p.copy(st = pr.st), photos, thumbSlot, 260) }.getOrNull() }
+            CAL_PRESETS.map { pr -> runCatching { CalEngine.preview(ctx, p.copy(st = pr.st.keep(p.st)), photos, thumbSlot, 260) }.getOrNull() }
         }
     }
 
@@ -224,7 +315,7 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
                     CalThumb(ph, 64, badge = Icons.Filled.Close) {
                         // Retrait : indices des pages décalés.
                         s.photos = photos.filterIndexed { k, _ -> k != i }
-                        s.proj = p.copy(pages = p.pages.map { pg -> pg.copy(photos = pg.photos.filter { it != i }.map { if (it > i) it - 1 else it }) })
+                        s.proj = p.copy(pages = p.pages.map { pg -> pg.dropGlobal(i) })
                     }
                 }
             }
@@ -233,7 +324,7 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
                     Icon(Icons.Filled.AddPhotoAlternate, null); Spacer(Modifier.width(6.dp)); Text("Ajouter")
                 }
                 if (photos.isNotEmpty()) OutlinedButton(onClick = {
-                    s.photos = emptyList(); s.proj = p.copy(pages = emptyList()); s.composed = false; s.why = null; msg = ""
+                    s.photos = emptyList(); s.proj = p.copy(pages = emptyList()); s.composed = false; s.why = null; s.name = ""; msg = ""
                 }, modifier = Modifier.weight(1f)) { Text("Tout retirer") }
             }
         }
@@ -266,8 +357,8 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
             val ar = p.format.w / p.format.h
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CAL_PRESETS.forEachIndexed { i, pr ->
-                    val on = p.preset == i && p.st.copy(weekNums = false) == pr.st.copy(weekNums = false)
-                    Column(Modifier.width(96.dp).clickable { s.proj = p.copy(st = pr.st.copy(weekNums = p.st.weekNums), preset = i) },
+                    val on = p.preset == i && p.st == pr.st.keep(p.st)
+                    Column(Modifier.width(96.dp).clickable { s.proj = p.copy(st = pr.st.keep(p.st), preset = i) },
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
                             Modifier.width(96.dp).aspectRatio(ar).clip(RoundedCornerShape(8.dp))
@@ -299,10 +390,46 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
                         }
                     }
                 }
+                Label("Couleur d'accent")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val themeAcc = CAL_PALS[p.st.pal].accent
+                    (listOf<Long?>(null) + CAL_ACCENTS).forEach { a ->
+                        val on = p.st.accent == a
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color(a?.toInt() ?: themeAcc))
+                            .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { s.proj = p.copy(st = p.st.copy(accent = a), preset = -1) },
+                            contentAlignment = Alignment.Center) {
+                            if (a == null) Text("T", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Hint("« T » : couleur du thème. Mois, jours et titres prennent l'accent.")
+                Label("Fond")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val th = CAL_PALS[p.st.pal]
+                    (listOf<Long?>(null) + CAL_BGS).forEach { b ->
+                        val on = p.st.bg == b
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color(b?.toInt() ?: th.bg))
+                            .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { s.proj = p.copy(st = p.st.copy(bg = b), preset = -1) },
+                            contentAlignment = Alignment.Center) {
+                            if (b == null) Text("T", color = Color(th.ink), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Chips(CalPattern.entries, p.st.pattern, { it.label }) { s.proj = p.copy(st = p.st.copy(pattern = it), preset = -1) }
+                Toggle("Photo de la page floutée en fond", p.st.blurBg) { s.proj = p.copy(st = p.st.copy(blurBg = it), preset = -1) }
                 Label("Police")
                 Chips(CalFont.entries, p.st.font, { it.label }) { s.proj = p.copy(st = p.st.copy(font = it), preset = -1) }
+                Label("Taille des titres")
+                Segmented(listOf(0, 1, 2), p.st.titleSize, { listOf("Petit", "Normal", "Grand")[it] }) { s.proj = p.copy(st = p.st.copy(titleSize = it)) }
+                Label("Filtre photo (toutes les pages)")
+                Chips(CalFilter.entries, p.st.filter, { it.label }) { s.proj = p.copy(st = p.st.copy(filter = it), preset = -1) }
+                Label("Semaine")
+                Segmented(listOf(false, true), p.st.sunday, { if (it) "Dimanche → samedi" else "Lundi → dimanche" }) { s.proj = p.copy(st = p.st.copy(sunday = it)) }
                 Toggle("Cases pour écrire", p.st.boxes) { s.proj = p.copy(st = p.st.copy(boxes = it)) }
                 Toggle("Numéros de semaine", p.st.weekNums) { s.proj = p.copy(st = p.st.copy(weekNums = it)) }
+                Toggle("Phases de lune", p.st.moon) { s.proj = p.copy(st = p.st.copy(moon = it)) }
                 Toggle("Ajustement auto (collages, photos verticales)", p.smart) { s.proj = p.copy(smart = it) }
         }
 
@@ -315,21 +442,72 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
                 }
                 Label("Jours fériés")
                 Segmented(listOf(0, 1, 2), p.holidays, { listOf("Aucun", "Belgique", "France")[it] }) { s.proj = p.copy(holidays = it) }
+                Toggle("Fêtes et repères (mères, pères, Saint-Valentin, heure d'été…)", p.feasts) { s.proj = p.copy(feasts = it) }
+                Label("Vacances scolaires (bandeau)")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { fetchVac(1) }) {
+                        Icon(Icons.Filled.CloudDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Officiel FWB")
+                    }
+                    OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { fetchVac(2) }) { Text("Officiel Flandre") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(modifier = Modifier.weight(1f), onClick = { s.proj = p.copy(vac = CalVac.preset(1, p.year, p.start)); msg = "Vacances FWB calculées (hors ligne) : à vérifier." }) {
+                        Icon(Icons.Filled.BeachAccess, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Calcul FWB")
+                    }
+                    OutlinedButton(modifier = Modifier.weight(1f), onClick = { s.proj = p.copy(vac = CalVac.preset(2, p.year, p.start)); msg = "Vacances flamandes calculées (hors ligne) : à vérifier." }) { Text("Calcul Fl.") }
+                    OutlinedButton(enabled = p.vac.isNotBlank(), modifier = Modifier.weight(1f), onClick = { s.proj = p.copy(vac = "") }) { Text("Effacer") }
+                }
+                OutlinedTextField(p.vac, { s.proj = p.copy(vac = it) }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text("Périodes de vacances") }, placeholder = { Text("20/10/2025-02/11/2025 Congé d'automne") })
+                Hint("« Officiel » : dates publiées par la Communauté (via OpenHolidays API, Internet requis). « Calcul » : règles du calendrier, hors ligne, à vérifier. France : saisie manuelle. Sans année = chaque année.")
                 if (p.format.kind == CalKind.Month) Toggle("Page de couverture", p.cover) { setRecompose(p.copy(cover = it)) }
                 OutlinedTextField(p.title, { s.proj = p.copy(title = it) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Titre (couverture, annuel)") }, placeholder = { Text("Famille Dupont") })
                 OutlinedTextField(p.events, { s.proj = p.copy(events = it) }, Modifier.fillMaxWidth(), minLines = 3,
-                    label = { Text("Anniversaires et dates") }, placeholder = { Text("14/02 Anniversaire Léa\n03/06 Mariage") })
-                Hint("Une ligne par date (jj/mm texte), répétée chaque année.")
+                    label = { Text("Anniversaires et dates") }, placeholder = { Text("14/02 Fête de Léa\n14/02/1990 Léa\n03/06/2027 Mariage") })
+                Hint("Une ligne par date. jj/mm : chaque année. jj/mm/aaaa passée : chaque année avec l'âge. Année du calendrier ou future : une seule fois.")
         }
 
         // ----- 6. Aperçu et retouche -----
         Section("Aperçu et retouche", Icons.Filled.Visibility, sub = "Page ${sel + 1}/$n · ${CalEngine.label(slots[sel])}") {
             Chips(slots.indices.toList(), sel, { CalEngine.label(slots[it]) }) { s.sel = it }
+            if (photos.isNotEmpty() && slots[sel] != CalSlot.Back) Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = drag, onClick = { drag = !drag }, label = { Text("Cadrer au doigt") },
+                    leadingIcon = { Icon(Icons.Filled.PanTool, null, Modifier.size(18.dp)) })
+                Spacer(Modifier.weight(1f))
+                if (p.page(sel).focus.isNotEmpty()) TextButton(onClick = { s.proj = p.withPage(sel, n) { it.copy(focus = emptyMap()) } }) { Text("Recentrer") }
+            }
+            if (drag) Hint(if (p.page(sel).fit) "« Photo entière » active : choisissez « Remplir » pour cadrer." else "Glissez une photo pour la déplacer, pincez pour zoomer.")
             Box(
                 Modifier.fillMaxWidth().aspectRatio(p.format.w / p.format.h).clip(RoundedCornerShape(6.dp))
-                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                    .border(BorderStroke(if (drag) 2.dp else 1.dp, if (drag) CalBrand[0] else MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .onSizeChanged { boxW = it.width }
+                    .then(if (!drag) Modifier else Modifier.pointerInput(sel, n) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val k = s.proj.format.w / boxW.coerceAtLeast(1)
+                            val h = hitsNow.lastOrNull { it.r.contains(down.position.x * k, down.position.y * k) } ?: return@awaitEachGesture
+                            down.consume()
+                            val pg0 = s.proj.page(sel)
+                            var fo = pg0.focus[h.idx] ?: CalFocus(0.5f, pg0.align.coerceIn(0, 2) / 2f, 1f)
+                            val z0 = fo.zoom
+                            do {
+                                val ev = awaitPointerEvent()
+                                val pan = ev.calculatePan(); val zm = ev.calculateZoom()
+                                val zr = fo.zoom / z0
+                                val slx = h.dw * zr - h.r.width(); val sly = h.dh * zr - h.r.height()
+                                fo = CalFocus(
+                                    if (slx > 0.01f) (fo.x - pan.x * k / slx).coerceIn(0f, 1f) else fo.x,
+                                    if (sly > 0.01f) (fo.y - pan.y * k / sly).coerceIn(0f, 1f) else fo.y,
+                                    (fo.zoom * zm).coerceIn(1f, 4f),
+                                )
+                                val f2 = fo
+                                s.proj = s.proj.withPage(sel, n) { it.copy(focus = it.focus + (h.idx to f2)) }
+                                ev.changes.forEach { it.consume() }
+                            } while (ev.changes.any { it.pressed })
+                        }
+                    }),
                 contentAlignment = Alignment.Center,
             ) {
                 preview?.let { Image(it.asImageBitmap(), "Aperçu", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) }
@@ -367,11 +545,58 @@ fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
                 }
                 Segmented(listOf(false, true), cfg.fit, { if (it) "Photo entière" else "Remplir" }) { v -> s.proj = p.withPage(sel, n) { it.copy(fit = v) } }
                 if (!cfg.fit) Segmented(listOf(0, 1, 2), cfg.align, { listOf("Haut", "Centre", "Bas")[it] }) { v -> s.proj = p.withPage(sel, n) { it.copy(align = v) } }
+                Label("Filtre de cette page")
+                Chips(listOf<CalFilter?>(null) + CalFilter.entries, cfg.filter, { it?.label ?: "Comme le thème" }) { v ->
+                    s.proj = p.withPage(sel, n) { it.copy(filter = v) }
+                }
+                OutlinedTextField(cfg.caption, { v -> s.proj = p.withPage(sel, n) { it.copy(caption = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Légende sur la photo (vide = aucune)") }, placeholder = { Text("Vacances à la mer") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = sel > 0, modifier = Modifier.weight(1f), onClick = {
+                        val a = p.page(sel - 1); val b = p.page(sel)
+                        s.proj = p.withPage(sel - 1, n) { b }.withPage(sel, n) { a }; s.sel = sel - 1
+                    }) { Text("◀ Échanger") }
+                    OutlinedButton(enabled = sel < n - 1, modifier = Modifier.weight(1f), onClick = {
+                        val a = p.page(sel + 1); val b = p.page(sel)
+                        s.proj = p.withPage(sel + 1, n) { b }.withPage(sel, n) { a }; s.sel = sel + 1
+                    }) { Text("Échanger ▶") }
+                }
                 OutlinedButton(onClick = {
-                    s.proj = p.copy(pages = List(n) { k -> p.page(k).copy(layout = cfg.layout, fit = cfg.fit, align = cfg.align) })
-                    msg = "Réglages de cadrage appliqués à toutes les pages."
-                }) { Text("Appliquer ce cadrage à toutes les pages") }
+                    s.proj = p.copy(pages = List(n) { k -> p.page(k).copy(layout = cfg.layout, fit = cfg.fit, align = cfg.align, filter = cfg.filter) })
+                    msg = "Cadrage et filtre appliqués à toutes les pages."
+                }) { Text("Appliquer cadrage et filtre à toutes les pages") }
             }
+        }
+        // ----- 7. Projets -----
+        Fold("Projets enregistrés", Icons.Filled.FolderOpen, sub = (if (s.name.isNotBlank()) "${s.name} · " else "") + "${saved.size} projet(s)") {
+            OutlinedTextField(s.name, { s.name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Nom du projet") }, placeholder = { Text(projName()) })
+            OutlinedButton(enabled = photos.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth(), onClick = { saveProj() }) {
+                Icon(Icons.Filled.Save, null); Spacer(Modifier.width(6.dp)); Text("Enregistrer le projet")
+            }
+            Hint("Même nom = projet remplacé. Photos sans accès durable : copie dans l'appli.")
+            saved.forEach { sv ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable(enabled = !busy) { openProj(sv) }) {
+                        Text(sv.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Hint("${sv.photos} photo(s) · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(sv.date)))
+                    }
+                    IconButton(enabled = !busy, onClick = { openProj(sv) }) { Icon(Icons.Filled.FolderOpen, "Ouvrir") }
+                    if (confirmDel == sv.dir.name) TextButton(onClick = {
+                        CalProjects.delete(sv); confirmDel = null; saved = CalProjects.list(ctx); msg = "Projet supprimé."
+                    }) { Text("Supprimer ?", color = MaterialTheme.colorScheme.error) }
+                    else IconButton(onClick = { confirmDel = sv.dir.name }) { Icon(Icons.Filled.Delete, "Supprimer") }
+                }
+            }
+        }
+
+        // ----- 8. Export imprimeur -----
+        Fold("Export pour un imprimeur", Icons.Filled.PhotoLibrary, sub = "JPEG ${s.dpi} ppp · ${p.format.w.toInt()}×${p.format.h.toInt()} mm") {
+            Segmented(listOf(200, 300), s.dpi, { "$it ppp" }) { s.dpi = it }
+            OutlinedButton(enabled = photos.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth(), onClick = { exportJpeg() }) {
+                Icon(Icons.Filled.PhotoLibrary, null); Spacer(Modifier.width(6.dp)); Text("Exporter les pages en JPEG")
+            }
+            Hint("Une image par page au format réel (sans planche ni réduction), résolution inscrite dans le fichier. Dossier : Images/Canon/Calendriers.")
         }
         Spacer(Modifier.height(4.dp))
     }

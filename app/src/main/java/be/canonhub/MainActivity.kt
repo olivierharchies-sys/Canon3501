@@ -141,7 +141,15 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Screen.Home) }
     var ip by remember { mutableStateOf(prefs.ip) }
     var shared by remember { mutableStateOf<Uri?>(null) }
-    BackHandler(enabled = screen != Screen.Home) { screen = if (screen == Screen.Calib || screen == Screen.GpTune) Screen.Settings else Screen.Home }
+    /** Écran d'origine du document à imprimer (calendrier), pour y revenir le modifier. */
+    var editFrom by remember { mutableStateOf<Screen?>(null) }
+    BackHandler(enabled = screen != Screen.Home) {
+        screen = when {
+            screen == Screen.Calib || screen == Screen.GpTune -> Screen.Settings
+            screen == Screen.Print && editFrom != null -> editFrom!!.also { editFrom = null }
+            else -> Screen.Home
+        }
+    }
 
     // Rappel d'entretien actif par défaut : demande l'autorisation des notifications une fois.
     val ctx0 = LocalContext.current
@@ -158,7 +166,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
 
     LaunchedEffect(incoming) {
         val i = incoming ?: return@LaunchedEffect
-        sharedUri(i)?.let { shared = it; screen = Screen.Print }
+        sharedUri(i)?.let { shared = it; editFrom = null; screen = Screen.Print }
         i.getStringExtra("screen")?.let { s -> runCatching { Screen.valueOf(s) }.getOrNull()?.let { screen = it } }
         consumed()
     }
@@ -187,7 +195,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
             ).forEach { (sc, label, icon) ->
                 NavigationBarItem(
                     selected = screen == sc,
-                    onClick = { screen = sc },
+                    onClick = { if (sc != Screen.Print) editFrom = null; screen = sc },
                     icon = { Icon(icon, null) },
                     label = { Text(label, maxLines = 1) },
                 )
@@ -200,7 +208,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
         val setIp: (String) -> Unit = { prefs.ip = it; ip = it.trim() }
         when (screen) {
             Screen.Home -> HomeScreen(m, prefs, ip, setIp, go)
-            Screen.Print -> PrintScreen(m, prefs, ip, shared) { shared = null }
+            Screen.Print -> PrintScreen(m, prefs, ip, shared, onEdit = editFrom?.let { b -> { screen = b } }, editLabel = "Modifier le calendrier") { shared = null }
             Screen.Scan -> if (ip.isBlank()) needIp() else ScanScreen(m, ip)
             Screen.Copy -> if (ip.isBlank()) needIp() else CopyScreen(m, prefs, ip)
             Screen.Ink -> if (ip.isBlank()) needIp() else InkScreen(m, prefs, ip)
@@ -211,7 +219,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
             Screen.GpTune -> GpTuneScreen(m, prefs, ip)
             Screen.Calib -> CalibScreen(m, ip)
             Screen.History -> HistoryScreen(m)
-            Screen.Calendar -> CalendarScreen(m) { u -> shared = u; screen = Screen.Print }
+            Screen.Calendar -> CalendarScreen(m) { u -> shared = u; editFrom = Screen.Calendar; screen = Screen.Print }
         }
     }
     }

@@ -1,7 +1,7 @@
 > Gradle assembleDebug (le 1er build télécharge SDK et dépendances)
 Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/data/user/0/com.olivier.codepilot/files/env/tmp -Djavax.net.ssl.trustStore=/data/user/0/com.olivier.codepilot/files/env/cacerts.jks -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=JKS -Duser.home=/data/user/0/com.olivier.codepilot/files/env/home
-Starting a Gradle Daemon, 1 incompatible and 2 stopped Daemons could not be reused, use --status for details
-Calculating task graph as configuration cache cannot be reused because a build logic input of type 'FileExistsValueSource' has changed.
+Starting a Gradle Daemon (subsequent builds will be faster)
+Calculating task graph as configuration cache cannot be reused because file 'app/build.gradle.kts' has changed.
 
 > Configure project :app
 WARNING: The option setting 'android.aapt2FromMavenOverride=/data/user/0/com.olivier.codepilot/files/env/aapt2/aapt2' is experimental.
@@ -22,41 +22,41 @@ To suppress this warning, add/update
     android.suppressUnsupportedCompileSdk=35
 to this project's gradle.properties.
 
-> Task :app:preBuild UP-TO-DATE
 > Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
 > Task :app:preDebugBuild UP-TO-DATE
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
 > Task :app:javaPreCompileDebug UP-TO-DATE
 > Task :app:generateDebugResValues UP-TO-DATE
-> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
 > Task :app:generateDebugResources UP-TO-DATE
-> Task :app:mergeDebugShaders UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests
 > Task :app:packageDebugResources UP-TO-DATE
 > Task :app:parseDebugLocalResources UP-TO-DATE
 > Task :app:extractDeepLinksDebug UP-TO-DATE
-> Task :app:mergeDebugResources UP-TO-DATE
 > Task :app:mapDebugSourceSetPaths UP-TO-DATE
 > Task :app:checkDebugAarMetadata UP-TO-DATE
-> Task :app:compileDebugShaders NO-SOURCE
-> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:mergeDebugShaders UP-TO-DATE
 > Task :app:desugarDebugFileDependencies UP-TO-DATE
 > Task :app:mergeDebugStartupProfile UP-TO-DATE
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
 > Task :app:mergeDebugJniLibFolders UP-TO-DATE
-> Task :app:checkDebugDuplicateClasses UP-TO-DATE
 > Task :app:mergeDebugAssets UP-TO-DATE
-> Task :app:processDebugMainManifest UP-TO-DATE
-> Task :app:processDebugManifest UP-TO-DATE
-> Task :app:processDebugManifestForPackage UP-TO-DATE
 > Task :app:compressDebugAssets UP-TO-DATE
-> Task :app:mergeDebugNativeLibs UP-TO-DATE
-> Task :app:mergeLibDexDebug UP-TO-DATE
 > Task :app:validateSigningDebug UP-TO-DATE
-> Task :app:stripDebugDebugSymbols UP-TO-DATE
 > Task :app:writeDebugAppMetadata UP-TO-DATE
 > Task :app:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :app:checkDebugDuplicateClasses UP-TO-DATE
+> Task :app:mergeDebugNativeLibs UP-TO-DATE
+> Task :app:mergeLibDexDebug UP-TO-DATE
+> Task :app:stripDebugDebugSymbols UP-TO-DATE
 > Task :app:mergeExtDexDebug UP-TO-DATE
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
 
-> Task :app:processDebugResources UP-TO-DATE
+> Task :app:processDebugResources
 WARNING: We recommend using a newer Android Gradle plugin to use compileSdk = 35
 
 This Android Gradle plugin (8.5.2) was tested up to compileSdk = 34.
@@ -74,20 +74,26 @@ To suppress this warning, add/update
     android.suppressUnsupportedCompileSdk=35
 to this project's gradle.properties.
 
-> Task :app:compileDebugKotlin UP-TO-DATE
-> Task :app:processDebugJavaRes UP-TO-DATE
-> Task :app:compileDebugJavaWithJavac UP-TO-DATE
-> Task :app:dexBuilderDebug UP-TO-DATE
-> Task :app:mergeProjectDexDebug UP-TO-DATE
-> Task :app:mergeDebugGlobalSynthetics UP-TO-DATE
-> Task :app:mergeDebugJavaResource UP-TO-DATE
-> Task :app:packageDebug UP-TO-DATE
-> Task :app:assembleDebug UP-TO-DATE
-> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+> Task :app:compileDebugKotlin
+w: file:///storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/app/src/main/java/be/canonhub/CopyScreen.kt:64:29 'val Icons.Filled.Article: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Article.
+w: file:///storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/app/src/main/java/be/canonhub/CopyScreen.kt:412:77 'val Icons.Filled.Input: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Input.
+w: file:///storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/app/src/main/java/be/canonhub/CopyScreen.kt:450:76 'val Icons.Filled.ViewQuilt: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ViewQuilt.
+w: file:///storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/app/src/main/java/be/canonhub/PrintScreen.kt:266:36 'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.
+w: file:///storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/app/src/main/java/be/canonhub/PrintScreen.kt:475:77 'val Icons.Filled.Input: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Input.
+w: file:///storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/app/src/main/java/be/canonhub/PrintScreen.kt:484:70 'val Icons.Filled.ViewQuilt: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ViewQuilt.
 
-BUILD SUCCESSFUL in 16s
-37 actionable tasks: 37 up-to-date
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :app:mergeDebugJavaResource UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac UP-TO-DATE
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugGlobalSynthetics UP-TO-DATE
+> Task :app:mergeProjectDexDebug
+> Task :app:packageDebug
+> Task :app:assembleDebug
+> Task :app:createDebugApkListingFileRedirect
+
+BUILD SUCCESSFUL in 1m 16s
+37 actionable tasks: 10 executed, 27 up-to-date
 Configuration cache entry stored.
-> APK inchangé (tâches à jour) : app-debug.apk
 > signature (clé du projet)
-OK en 18 s : /storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/build/app.apk
+OK en 77 s : /storage/emulated/0/Android/data/com.olivier.codepilot/files/projects/Canon3501/build/app.apk
