@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Folder
@@ -216,6 +217,8 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
         Label("Créations")
         ToolTile("Calendrier photo", "Mural, bureau, annuel, cartes, poche", Icons.Filled.CalendarMonth, Brand.Calendar, false,
             Modifier.fillMaxWidth()) { go(Screen.Calendar) }
+        ToolTile("Cartes, affiches et plus", "Cartes postales, vœux, faire-part, collages, visite", Icons.Filled.Palette, Brand.Studio, false,
+            Modifier.fillMaxWidth()) { go(Screen.Studio) }
 
         // ----- Activité -----
         Card(

@@ -78,9 +78,11 @@ object Calib {
         /** Matrice couleur 3×4 (lignes R, V, B : coef. r, v, b, décalage) pour les copies. */
         val matrix: FloatArray = IDENT.copyOf(),
         val colorOn: Boolean = false,
+        /** Même correction (courbe + matrice) appliquée aux fichiers imprimés par le pilote. */
+        val fileOn: Boolean = true,
     ) {
         fun isDefault() = scaleX == 1f && scaleY == 1f && gains.all { it == 1f } && curve.isEmpty() &&
-            !printOn && !scanOn && !copyOn && !colorOn && matrix.contentEquals(IDENT) && date == 0L
+            !printOn && !scanOn && !copyOn && !colorOn && fileOn && matrix.contentEquals(IDENT) && date == 0L
     }
 
     val IDENT = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f)
@@ -107,6 +109,7 @@ object Calib {
             p.getLong("date", 0L),
             p.getString("matrix", "")!!.split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 12 }?.toFloatArray() ?: IDENT.copyOf(),
             p.getBoolean("colorOn", false),
+            p.getBoolean("fileOn", true),
         )
         ScanRef.load(ctx)
         rebuild()
@@ -137,7 +140,7 @@ object Calib {
                 if (viaDriver) old.scaleX else r.scaleX, if (viaDriver) old.scaleY else r.scaleY,
                 r.gains, r.curve,
                 printOn = if (viaDriver) old.printOn else true, scanOn = true, copyOn = true,
-                date = System.currentTimeMillis(), matrix = r.matrix, colorOn = true,
+                date = System.currentTimeMillis(), matrix = r.matrix, colorOn = true, fileOn = true,
             ),
         )
     }
@@ -150,6 +153,7 @@ object Calib {
             .putBoolean("printOn", s.printOn).putBoolean("scanOn", s.scanOn).putBoolean("copyOn", s.copyOn)
             .putLong("date", s.date)
             .putString("matrix", s.matrix.joinToString(",")).putBoolean("colorOn", s.colorOn)
+            .putBoolean("fileOn", s.fileOn)
             .apply()
         state = s
         rebuild()
@@ -181,6 +185,39 @@ object Calib {
         }
         copyLut = if (s.copyOn && s.curve.size == 11) curveLut(s.curve) else null
         copyMatrix = if (s.colorOn && !s.matrix.contentEquals(IDENT)) s.matrix else null
+        fileFix = if (!s.fileOn) null else {
+            val lut = if (s.curve.size == 11) curveLut(s.curve) else null
+            val mx = s.matrix.takeIf { !it.contentEquals(IDENT) }
+            if (lut == null && mx == null) null else FileFix(lut ?: IntArray(256) { it }, mx?.let { m -> IntArray(12) { (m[it] * 1024).roundToInt() } })
+        }
+    }
+
+    /** Correction des fichiers : LUT de gris + matrice en virgule fixe (×1024). */
+    class FileFix(val lut: IntArray, val mx: IntArray?)
+    @Volatile var fileFix: FileFix? = null
+        private set
+
+    /**
+     * Corrige une ligne de pixels d'un fichier avant le pilote (mêmes mesures que la copie).
+     * Le blanc pur reste blanc (pas d'encre sur le fond du papier), avec un fondu près du blanc.
+     */
+    fun fixRow(row: IntArray, f: FileFix) {
+        val lut = f.lut; val m = f.mx
+        for (x in row.indices) {
+            val c = row[x]
+            val r0 = (c shr 16) and 255; val g0 = (c shr 8) and 255; val b0 = c and 255
+            val t = 765 - r0 - g0 - b0
+            if (t == 0) continue
+            var r = lut[r0]; var g = lut[g0]; var b = lut[b0]
+            if (m != null) {
+                val r2 = (m[0] * r + m[1] * g + m[2] * b + m[3] * 1024) shr 10
+                val g2 = (m[4] * r + m[5] * g + m[6] * b + m[7] * 1024) shr 10
+                val b2 = (m[8] * r + m[9] * g + m[10] * b + m[11] * 1024) shr 10
+                r = r2.coerceIn(0, 255); g = g2.coerceIn(0, 255); b = b2.coerceIn(0, 255)
+            }
+            if (t < 30) { r = r0 + (r - r0) * t / 30; g = g0 + (g - g0) * t / 30; b = b0 + (b - b0) * t / 30 }
+            row[x] = (c and -0x1000000) or (r shl 16) or (g shl 8) or b
+        }
     }
 
     /** Inverse de la réponse mesurée : valeur à imprimer pour retrouver le gris lu sur l'original. */
@@ -614,6 +651,8 @@ fun CalibScreen(m: Modifier, ip: String) {
             Toggle("Courbe de gris en copie", st.copyOn) { commit(st.copy(copyOn = it, curve = st.curve)) }
             if (st.copyOn && st.curve.size != 11) Hint("Courbe absente : faites l'analyse de la mire.")
             Toggle("Couleurs en copie (automatique)", st.colorOn) { commit(st.copy(colorOn = it)) }
+            Toggle("Couleurs des fichiers imprimés (automatique)", st.fileOn) { commit(st.copy(fileOn = it)) }
+            Hint("Pilote intégré : photos, PDF, planches et calendriers reçoivent la correction mesurée sur la mire.")
             if (st.colorOn && st.matrix.contentEquals(Calib.IDENT)) Hint("Correction couleur absente : faites l'analyse de la mire.")
             Text("Échelle horizontale ${"%.1f".format(sx * 100)} %", style = MaterialTheme.typography.labelLarge)
             Slider(value = sx, onValueChange = { sx = it }, onValueChangeFinished = { commit(st.copy(scaleX = sx)) }, valueRange = 0.9f..1.05f)

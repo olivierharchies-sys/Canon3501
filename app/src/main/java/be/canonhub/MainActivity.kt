@@ -127,7 +127,7 @@ enum class Screen(val title: String) {
     Home("Canon G3000"), Print("Imprimer"), Scan("Numériser"), Copy("Copier"),
     Ink("Encre et état"), Maintenance("Entretien"), Queue("File d'attente"),
     Info("Infos imprimante"), Settings("Réglages"), History("Documents"), Calib("Étalonnage"),
-    GpTune("Réglage du pilote"), Calendar("Calendrier photo")
+    GpTune("Réglage du pilote"), Calendar("Calendrier photo"), Studio("Créations")
 }
 
 fun sharedUri(i: Intent): Uri? = when (i.action) {
@@ -208,7 +208,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
         val setIp: (String) -> Unit = { prefs.ip = it; ip = it.trim() }
         when (screen) {
             Screen.Home -> HomeScreen(m, prefs, ip, setIp, go)
-            Screen.Print -> PrintScreen(m, prefs, ip, shared, onEdit = editFrom?.let { b -> { screen = b } }, editLabel = "Modifier le calendrier") { shared = null }
+            Screen.Print -> PrintScreen(m, prefs, ip, shared, onEdit = editFrom?.let { b -> { screen = b } }, editLabel = if (editFrom == Screen.Studio) "Modifier la création" else "Modifier le calendrier") { shared = null }
             Screen.Scan -> if (ip.isBlank()) needIp() else ScanScreen(m, ip)
             Screen.Copy -> if (ip.isBlank()) needIp() else CopyScreen(m, prefs, ip)
             Screen.Ink -> if (ip.isBlank()) needIp() else InkScreen(m, prefs, ip)
@@ -220,6 +220,7 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
             Screen.Calib -> CalibScreen(m, ip)
             Screen.History -> HistoryScreen(m)
             Screen.Calendar -> CalendarScreen(m) { u -> shared = u; editFrom = Screen.Calendar; screen = Screen.Print }
+            Screen.Studio -> StudioScreen(m, prefs, ip) { u -> shared = u; editFrom = Screen.Studio; screen = Screen.Print }
         }
     }
     }
@@ -569,7 +570,7 @@ fun ScanScreen(m: Modifier, ip: String) {
         val u = Uri.fromFile(f)
         if (route == Route.Driver && ip.isNotBlank()) {
             return try {
-                driverFile(ctx, ip, drv, u, "application/pdf", color, 1, gpDpi) { msg = it }
+                driverFile(ctx, ip, drv, u, "application/pdf", color, 1, gpDpi, colorFix = true) { msg = it }
             } catch (e: Exception) {
                 androidPrint(ctx, u, "application/pdf")
                 "Pilote intégré : échec (${e.message}). Fenêtre Android ouverte."

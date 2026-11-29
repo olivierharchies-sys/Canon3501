@@ -257,9 +257,12 @@ object Gutenprint {
         sel: Map<String, String>, borderless: Boolean, fill: Boolean, dpi: Int,
         truePage: Boolean = false,
         job: Job = Job(),
+        /** Correction d'étalonnage des fichiers ; false pour copies (déjà corrigées) et mire. */
+        colorFix: Boolean = false,
         onStep: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         init(ctx)
+        val fix = if (colorFix) Calib.fileFix else null
         val t = tune(ctx)
         val dpi = if (t.dpi > 0) t.dpi else dpi
         val k = kv(sel, borderless, t)
@@ -334,6 +337,7 @@ object Gutenprint {
                                 var p = 0
                                 for (y in 0 until h) {
                                     page.getPixels(row, 0, w, 0, y, w, 1)
+                                    if (fix != null) Calib.fixRow(row, fix)
                                     for (c in row) { rgb[p++] = (c shr 16).toByte(); rgb[p++] = (c shr 8).toByte(); rgb[p++] = c.toByte() }
                                 }
                                 val data = nPage(rgb, w, h) ?: throw IOException("pilote : ${nLastError().ifEmpty { "page refusée" }}")

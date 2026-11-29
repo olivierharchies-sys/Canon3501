@@ -152,12 +152,13 @@ fun DriverPicker(d: DriverState, param: String, title: String, icon: ImageVector
 suspend fun driverFile(
     ctx: Context, ip: String, d: DriverState, uri: Uri, mime: String, color: Boolean, copies: Int, dpi: Int,
     truePage: Boolean = true,
+    colorFix: Boolean = false,
     onStep: (String) -> Unit,
 ): String {
     if (ip.isBlank()) throw IOException("adresse IP manquante")
     val r = Gutenprint.print(
         ctx, ip, uri, mime, d.selFor(color), borderless = false, fill = false, dpi = dpi,
-        truePage = truePage, job = Gutenprint.Job(copies = copies, orient = Orient.Portrait), onStep = onStep,
+        truePage = truePage, job = Gutenprint.Job(copies = copies, orient = Orient.Portrait), colorFix = colorFix, onStep = onStep,
     )
     markPrint(ctx)
     return r
@@ -167,11 +168,12 @@ suspend fun driverFile(
 suspend fun driverSheet(
     ctx: Context, ip: String, d: DriverState, bmp: Bitmap, color: Boolean, copies: Int, dpi: Int,
     truePage: Boolean = true,
+    colorFix: Boolean = false,
     onStep: (String) -> Unit,
 ): String {
     val f = File(ctx.cacheDir, "sheet-${System.currentTimeMillis()}.png")
     withContext(Dispatchers.IO) { f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-    return try { driverFile(ctx, ip, d, Uri.fromFile(f), "image/png", color, copies, dpi, truePage, onStep) } finally { f.delete() }
+    return try { driverFile(ctx, ip, d, Uri.fromFile(f), "image/png", color, copies, dpi, truePage, colorFix, onStep) } finally { f.delete() }
 }
 
 // ---------- Document choisi ----------
@@ -327,7 +329,7 @@ fun PrintScreen(
         val dpi = when (o.quality) { Quality.Draft -> 150; Quality.Standard -> 200; Quality.High -> 300 }
         val job = if (oneCopy) Gutenprint.Job(orient = o.orient)
             else Gutenprint.Job(copies, collate, rest, o.orient, reverse)
-        val res = Gutenprint.print(ctx, ip, u, mm, drv.selFor(o.color), o.borderless, o.fill, dpi, job = job) { msg = it }
+        val res = Gutenprint.print(ctx, ip, u, mm, drv.selFor(o.color), o.borderless, o.fill, dpi, job = job, colorFix = true) { msg = it }
         markPrint(ctx)
         return res
     }
@@ -411,7 +413,7 @@ fun PrintScreen(
                     val b = Images.decode(raw, 3000) ?: throw IOException("image illisible")
                     Images.photoSheet(b, w, h)
                 }
-                if (route == Route.Driver) driverSheet(ctx, ip, drv, bmp, opts.color, copies, 300) { msg = it }
+                if (route == Route.Driver) driverSheet(ctx, ip, drv, bmp, opts.color, copies, 300, colorFix = true) { msg = it }
                 else { printBitmap(ctx, "planche", bmp); "Planche prête. Au premier essai, mesurez une photo à la règle." }
             } catch (e: Exception) { "Échec : ${e.message}" }
             busy = false
