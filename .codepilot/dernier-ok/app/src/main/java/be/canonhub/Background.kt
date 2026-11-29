@@ -34,6 +34,8 @@ object Notif {
     const val INK = 1
     const val CLOG = 2
     const val TOOL = 3
+    const val JOB = 4
+    const val ALERT = 5
 
     fun show(ctx: Context, id: Int, title: String, text: String, nozzleAction: Boolean = false, screen: Screen = Screen.Ink) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -82,6 +84,9 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 )
             }
         }
+
+        // Entretien préventif (avant le rappel : une page imprimée le rend inutile).
+        runCatching { KeepFresh.maybe(ctx, p) }
 
         if (p.clogReminder) {
             if (p.lastPrint == 0L) p.lastPrint = now
@@ -183,8 +188,10 @@ class InkWidget : AppWidgetProvider() {
 class ScanTile : android.service.quicksettings.TileService() {
     override fun onClick() {
         super.onClick()
+        // Réglage « Tuile : scan 1 clic » : numérise directement avec le profil enregistré.
+        val quick = PrinterPrefs(this).bool("tileQuick", false)
         val i = Intent(this, MainActivity::class.java)
-            .putExtra("screen", Screen.Scan.name)
+            .apply { if (quick) putExtra("quick", true) else putExtra("screen", Screen.Scan.name) }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(

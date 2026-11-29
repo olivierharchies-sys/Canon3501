@@ -176,15 +176,15 @@ object Bjnp {
     }
 
     /** Attend que l'imprimante ne soit plus en impression (état lu toutes les 2 s, 4 min max), puis 2 s. */
-    fun waitIdle(ip: String, maxMs: Long = 240_000) {
+    suspend fun waitIdle(ip: String, maxMs: Long = 240_000) {
         val until = System.currentTimeMillis() + maxMs
-        Thread.sleep(2000)
+        kotlinx.coroutines.delay(2000)
         while (System.currentTimeMillis() < until) {
             val st = runCatching { tag(status(ip), "ivec:status").lowercase() }.getOrDefault("")
             if (st.isNotEmpty() && "print" !in st && "busy" !in st && "process" !in st) break
-            Thread.sleep(2000)
+            kotlinx.coroutines.delay(2000)
         }
-        Thread.sleep(2000)
+        kotlinx.coroutines.delay(2000)
     }
 
     /** Champs lisibles de l'identifiant (MFG, MDL, CMD…). */

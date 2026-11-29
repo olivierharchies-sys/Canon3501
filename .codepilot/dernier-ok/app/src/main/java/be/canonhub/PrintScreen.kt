@@ -528,6 +528,7 @@ fun PrintScreen(
             sub = listOfNotNull(
                 extras.watermark.takeIf { it.isNotBlank() }?.let { "Filigrane" }, if (extras.numbers) "Numéros" else null,
                 if (extras.header.isNotBlank() || extras.date) "En-tête" else null, if (extras.mirror) "Miroir" else null,
+                if (extras.footer.isNotBlank()) "Pied de page" else null,
             ).joinToString(" · ").ifEmpty { "Filigrane, numéros, en-tête, miroir" },
         ) {
             OutlinedTextField(
@@ -545,6 +546,10 @@ fun PrintScreen(
             )
             Switcher("Date en haut à droite", extras.date) { extras = extras.copy(date = it) }
             Switcher("Numéros de feuille", extras.numbers, "En bas : 1 / 4") { extras = extras.copy(numbers = it) }
+            OutlinedTextField(
+                extras.footer, { extras = extras.copy(footer = it) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Pied de page (vide = aucun)") },
+            )
             Switcher("Impression miroir", extras.mirror, "Transfert sur T-shirt : image inversée") { extras = extras.copy(mirror = it) }
         }
 
@@ -561,6 +566,9 @@ fun PrintScreen(
             if (route != Route.Ipp) {
                 Segmented(Quality.entries, opts.quality, { it.label }, ::qualityIcon) { setOpts(opts.copy(quality = it)) }
                 if (opts.quality == Quality.Draft) Hint("Brouillon : couleurs éclaircies, environ 40 % d'encre en moins.")
+                Switcher("Économie d'encre", extras.eco, "Texte noir imprimé en gris foncé, couleurs éclaircies (~25 % d'encre).") {
+                    extras = extras.copy(eco = it)
+                }
             }
             Segmented(listOf(true, false), opts.color, { if (it) "Couleur" else "Noir et blanc" },
                 { if (it) Icons.Filled.Palette else Icons.Filled.FilterBAndW }) { setOpts(opts.copy(color = it)) }

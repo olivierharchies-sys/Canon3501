@@ -755,6 +755,8 @@ fun SettingsScreen(m: Modifier, prefs: PrinterPrefs, ip: String, onSave: (String
             Hint("Widget « Canon : encre » disponible sur l'écran d'accueil.")
         }
 
+        AutoSettings(prefs)
+
         BackupSection()
     }
 }

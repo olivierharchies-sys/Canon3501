@@ -140,12 +140,25 @@ class PrinterPrefs(ctx: Context) {
 
     /** Compteurs de l'appli : scans, prints, copies. */
     fun counter(k: String): Int = sp.getInt("n_$k", 0)
-    fun bump(k: String, n: Int = 1) = sp.edit().putInt("n_$k", counter(k) + n).apply()
+    /** Compteur total et compteur du mois (m_AAAAMM_clé, pour les statistiques). */
+    fun bump(k: String, n: Int = 1) {
+        val mk = "m_${Usage.month()}_$k"
+        sp.edit().putInt("n_$k", counter(k) + n).putInt(mk, sp.getInt(mk, 0) + n).apply()
+    }
+    fun monthly(month: String, k: String): Int = sp.getInt("m_${month}_$k", 0)
+    /** Compteurs dont la clé commence par [prefix] (sans le préfixe). */
+    fun counters(prefix: String): Map<String, Int> = sp.all.mapNotNull { (k, v) ->
+        if (k.startsWith("n_$prefix") && v is Int) k.removePrefix("n_$prefix") to v else null
+    }.toMap()
     var countersSince: Long
         get() = sp.getLong("n_since", 0L).let { if (it == 0L) System.currentTimeMillis().also { t -> countersSince = t } else it }
         set(v) = sp.edit().putLong("n_since", v).apply()
     fun resetCounters() {
-        sp.edit().putInt("n_scans", 0).putInt("n_prints", 0).putInt("n_copies", 0).apply()
+        val e = sp.edit().putInt("n_scans", 0).putInt("n_prints", 0).putInt("n_copies", 0)
+        // Statistiques de pages (totaux) ; l'historique mensuel est gardé.
+        sp.all.keys.filter { it.startsWith("n_pages") || it.startsWith("n_pcolor") || it.startsWith("n_pmono") || it.startsWith("n_paper_") }
+            .forEach { e.remove(it) }
+        e.apply()
         countersSince = System.currentTimeMillis()
     }
 
@@ -263,13 +276,25 @@ object Escl {
 
     /** Racine eSCL annoncée par mDNS (ex. http://ip:80/eSCL). */
     @Volatile var hint: String? = null
+        set(v) { if (v != field) known.clear(); field = v }
 
     fun roots(ip: String): List<String> =
         (listOfNotNull(hint?.takeIf { it.contains("//$ip:") }) +
             listOf("http://$ip/eSCL", "https://$ip/eSCL", "http://$ip:8080/eSCL", "http://$ip/escl")).distinct()
 
-    /** Cherche la racine où le scanner répond en eSCL. */
-    private fun findBase(ip: String): String? =
+    /** Résultat mémorisé par adresse : la G3000 n'a pas d'eSCL, inutile de sonder à chaque scan. */
+    private val known = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val NONE = "-"
+
+    /** Cherche la racine où le scanner répond en eSCL (une seule fois par adresse). */
+    private fun findBase(ip: String): String? {
+        known[ip]?.let { return it.takeIf { it != NONE } }
+        val b = probe(ip)
+        known[ip] = b ?: NONE
+        return b
+    }
+
+    private fun probe(ip: String): String? =
         roots(ip).firstOrNull { b ->
             try {
                 val c = open("$b/ScannerCapabilities", "GET", 5000)

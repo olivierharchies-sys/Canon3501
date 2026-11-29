@@ -21,4 +21,11 @@
             <extra android:name="screen" android:value="Print" />
         </intent>
     </shortcut>
+    <shortcut android:shortcutId="quickscan" android:enabled="true" android:icon="@drawable/ic_sc_scan"
+        android:shortcutShortLabel="@string/sc_quick">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="be.canonhub" android:targetClass="be.canonhub.MainActivity">
+            <extra android:name="quick" android:value="true" />
+        </intent>
+    </shortcut>
 </shortcuts>

@@ -2,6 +2,7 @@ package be.canonhub
 
 import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -85,7 +86,7 @@ object PixmaScan {
             buf.copyOf(p.length)
         }
 
-        fun open() {
+        suspend fun open() {
             val r = udp(UDP_JOB, ByteArray(8) + field("android", 64) + field("canonhub", 64) + field("Scan", 256))
             if (r.size < 16 || String(r, 0, 4) != "BJNP") throw IOException("réponse BJNP invalide")
             session = u16(r, 10)
@@ -93,7 +94,7 @@ object PixmaScan {
             var err: Exception? = null
             for (i in 0 until 3) {
                 try { s.connect(InetSocketAddress(ip, PORT), 3000); err = null; break } catch (e: Exception) {
-                    err = e; s.close(); s = Socket(); Thread.sleep(500)
+                    err = e; s.close(); s = Socket(); delay(500)
                 }
             }
             if (err != null) throw IOException("TCP $PORT fermé : ${err.message}")
@@ -127,11 +128,15 @@ object PixmaScan {
             return ByteArray(n).also { ins.readFully(it) }
         }
 
-        fun read(): ByteArray {
-            repeat(600) {
+        /** Attente progressive (5 → 50 ms) : réponse rapide sans saturer le réseau ; ~30 s au total. */
+        suspend fun read(): ByteArray {
+            var wait = 5L
+            var total = 0L
+            while (total < 30_000) {
                 val b = readOnce()
                 if (b.isNotEmpty()) return b
-                Thread.sleep(50)
+                delay(wait); total += wait
+                wait = minOf(50L, wait * 2)
             }
             throw IOException("le scanner ne répond pas")
         }
@@ -148,7 +153,7 @@ object PixmaScan {
     private fun be32(b: ByteArray, i: Int) = (u16(b, i) shl 16) or u16(b, i + 2)
 
     /** Commande PIXMA : en-tête 16 octets + données (dernier octet = somme de contrôle). */
-    private fun exec(l: Link, cmd: Int, dataOut: ByteArray = ByteArray(0), dataIn: Int = 0): ByteArray {
+    private suspend fun exec(l: Link, cmd: Int, dataOut: ByteArray = ByteArray(0), dataIn: Int = 0): ByteArray {
         if (dataOut.isNotEmpty()) {
             var sum = 0
             for (i in 0 until dataOut.size - 1) sum += dataOut[i]
@@ -167,7 +172,7 @@ object PixmaScan {
         }
     }
 
-    private fun xml(l: Link, msg: String): Boolean {
+    private suspend fun xml(l: Link, msg: String): Boolean {
         l.write(msg.toByteArray())
         return String(l.read()).contains("<ivec:response>OK</ivec:response>", ignoreCase = true)
     }
@@ -222,27 +227,39 @@ object PixmaScan {
         val bmp = Bitmap.createBitmap(outW, lines, if (dpi > 300) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
         val row = IntArray(outW)
         var y = 0
-        val pending = ByteArrayOutputStream()
+        // Ligne incomplète en attente (plus de recopie du tampon entier à chaque bloc reçu).
+        val carry = ByteArray(lineBytes)
+        var carryN = 0
+        val lut = Calib.scanLut
+
+        fun line(buf: ByteArray, p: Int) {
+            for (x in 0 until outW) {
+                var r = buf[p + 3 * x].toInt() and 0xFF
+                var g = buf[p + 3 * x + 1].toInt() and 0xFF
+                var b = buf[p + 3 * x + 2].toInt() and 0xFF
+                if (lut != null) { r = lut[0][r]; g = lut[1][g]; b = lut[2][b] }
+                row[x] = if (color) (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                else { val k = (r * 299 + g * 587 + b * 114) / 1000; (0xFF shl 24) or (k shl 16) or (k shl 8) or k }
+            }
+            bmp.setPixels(row, 0, outW, 0, y, outW, 1)
+            y++
+        }
 
         fun consume(data: ByteArray, off: Int, len: Int) {
-            pending.write(data, off, len)
-            val buf = pending.toByteArray()
-            var p = 0
-            val lut = Calib.scanLut
-            while (buf.size - p >= lineBytes && y < lines) {
-                for (x in 0 until outW) {
-                    var r = buf[p + 3 * x].toInt() and 0xFF
-                    var g = buf[p + 3 * x + 1].toInt() and 0xFF
-                    var b = buf[p + 3 * x + 2].toInt() and 0xFF
-                    if (lut != null) { r = lut[0][r]; g = lut[1][g]; b = lut[2][b] }
-                    row[x] = if (color) (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                    else { val k = (r * 299 + g * 587 + b * 114) / 1000; (0xFF shl 24) or (k shl 16) or (k shl 8) or k }
+            val y0 = y
+            var o = off
+            val end = off + len
+            while (o < end && y < lines) {
+                if (carryN > 0 || end - o < lineBytes) {
+                    val n = minOf(lineBytes - carryN, end - o)
+                    System.arraycopy(data, o, carry, carryN, n)
+                    carryN += n; o += n
+                    if (carryN == lineBytes) { line(carry, 0); carryN = 0 }
+                } else {
+                    line(data, o); o += lineBytes
                 }
-                bmp.setPixels(row, 0, outW, 0, y, outW, 1)
-                y++; p += lineBytes
             }
-            if (p > 0) progress(y.toFloat() / lines)
-            pending.reset(); pending.write(buf, p, buf.size - p)
+            if (y > y0) progress(y.toFloat() / lines)
         }
 
         val l = Link(ip)
@@ -257,10 +274,12 @@ object PixmaScan {
                 try { exec(l, START_SESSION); break } catch (e: Busy) {
                     if (++tries > 60) throw IOException("scanner occupé (réessayez dans un instant)")
                     ensureActive()
-                    Thread.sleep(1000)
+                    delay(1000)
                 }
             }
-            repeat(3) { runCatching { exec(l, GAMMA, gamma()) } }
+            // Gamma : envoyée une fois, renvoyée seulement en cas d'échec (3 envois systématiques avant).
+            val gam = gamma()
+            for (i in 0 until 3) if (runCatching { exec(l, GAMMA, gam.copyOf()) }.isSuccess) break
             exec(l, SCAN_PARAM_3, scanParam(dpi, rawW, lines))
             exec(l, SCAN_START_3)
             // Attente du chariot : interrogation rapprochée (l'attente fixe faisait perdre jusqu'à 2 s).
@@ -268,10 +287,10 @@ object PixmaScan {
                 val st = exec(l, STATUS_3, dataIn = 8)
                 if (st.size > 8 && (st[8].toInt() and 0x03) != 0) break
                 ensureActive()
-                Thread.sleep(200)
+                delay(if (i < 10) 50L else 200L)
             }
             // Sortie de veille (scanner occupé au départ) : lampe encore instable, attente plus longue.
-            Thread.sleep(if (tries > 0) 1500L else 300L)
+            delay(if (tries > 0) 1500L else 300L)
 
             var last = 0
             var early = 0
@@ -284,13 +303,13 @@ object PixmaScan {
                 var r = l.read()
                 while (r.size < 16) r += l.read()
                 val st = u16(r, 0)
-                if (st == BUSY) { Thread.sleep(100); continue }
+                if (st == BUSY) { delay(100); continue }
                 // Tout début : le scanner peut refuser la 1re lecture s'il n'est pas tout à fait prêt.
                 if (st != OK && y == 0 && ++early <= 10) {
                     // Vide la réponse éventuelle avant de redemander.
                     var g = r.size - 16; val sz = be32(r, 12)
-                    while (g < sz) { val more = l.readOnce(); if (more.isEmpty()) Thread.sleep(10) else g += more.size }
-                    Thread.sleep(300); continue
+                    while (g < sz) { val more = l.readOnce(); if (more.isEmpty()) delay(10) else g += more.size }
+                    delay(300); continue
                 }
                 if (st != OK) throw IOException("lecture image refusée (état %04x)".format(st))
                 last = r[8].toInt() and 0x38
@@ -299,16 +318,19 @@ object PixmaScan {
                 consume(r, 16, minOf(got, size))
                 while (got < size) {
                     val more = l.readOnce()
-                    if (more.isEmpty()) { Thread.sleep(10); continue }
+                    if (more.isEmpty()) { delay(5); continue }
                     consume(more, 0, minOf(more.size, size - got))
                     got += more.size
                 }
-                if (size == 0) Thread.sleep(10)
+                if (size == 0) delay(10)
             }
         } finally {
-            runCatching { exec(l, ABORT) }
-            if (started) runCatching { xml(l, XML_END) }
-            l.close()
+            // Nettoyage même après « Annuler » (delay() ne doit pas l'interrompre).
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { exec(l, ABORT) }
+                if (started) runCatching { xml(l, XML_END) }
+                l.close()
+            }
         }
         if (y == 0) throw IOException("aucune ligne reçue du scanner")
         val img = if (y < lines) Bitmap.createBitmap(bmp, 0, 0, outW, y) else bmp

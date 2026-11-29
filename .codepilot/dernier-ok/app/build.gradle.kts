@@ -12,8 +12,8 @@ android {
         applicationId = "be.canonhub"
         minSdk = 29
         targetSdk = 35
-        versionCode = 67
-        versionName = "3.2.0"
+        versionCode = 70
+        versionName = "3.3.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -55,6 +55,8 @@ android {
     packaging {
         jniLibs { pickFirsts += "**/libc++_shared.so" }
     }
+    // Tests unitaires JVM : les appels Android non simulés renvoient des valeurs par défaut.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -72,4 +74,5 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Détection des documents sur la vitre (natif, arm64 seulement via abiFilters).
     implementation("org.opencv:opencv:4.10.0")
+    testImplementation("junit:junit:4.13.2")
 }

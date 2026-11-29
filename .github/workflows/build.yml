@@ -60,6 +60,11 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
+      # Tests unitaires : informatifs, n'empêchent pas la livraison de l'APK.
+      - name: Tests unitaires
+        continue-on-error: true
+        run: gradle testDebugUnitTest --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: canon3501-apk

@@ -94,9 +94,13 @@ data class Extras(
     val date: Boolean = false,
     val crop: FloatArray? = null,
     val size: Pair<Float, Float>? = null,
+    /** Pied de page (gauche). */
+    val footer: String = "",
+    /** Économie d'encre : noirs en gris foncé, couleurs éclaircies. */
+    val eco: Boolean = false,
 ) {
     fun active() = mode != Imposition.Normal || mirror || watermark.isNotBlank() || numbers ||
-        header.isNotBlank() || date || crop != null || size != null
+        header.isNotBlank() || date || crop != null || size != null || footer.isNotBlank() || eco
 }
 
 fun printOptsOf(s: String): PrintOpts = runCatching {
@@ -116,9 +120,15 @@ object PrintPrep {
             .build()
 
     /** Brouillon : couleurs éclaircies de 40 % (moins d'encre) ; N&B : saturation nulle. */
-    private fun paint(o: PrintOpts): Paint {
+    private fun paint(o: PrintOpts, eco: Boolean = false): Paint {
         val cm = ColorMatrix()
         if (!o.color) cm.setSaturation(0f)
+        // Éco : noir → gris 25 % plus clair, blanc inchangé (texte lisible, ~25 % d'encre en moins).
+        if (eco) cm.postConcat(ColorMatrix(floatArrayOf(
+            0.75f, 0f, 0f, 0f, 64f,
+            0f, 0.75f, 0f, 0f, 64f,
+            0f, 0f, 0.75f, 0f, 64f,
+            0f, 0f, 0f, 1f, 0f)))
         if (o.quality == Quality.Draft) cm.postConcat(ColorMatrix(floatArrayOf(
             0.6f, 0f, 0f, 0f, 102f,
             0f, 0.6f, 0f, 0f, 102f,
@@ -181,9 +191,9 @@ object PrintPrep {
             if (landscape) { val t = w; w = h; h = t }
             val margin = if (o.borderless) 0f else 8.5f   // 3 mm
             val top = if (x.header.isNotBlank() || x.date) 16f else 0f
-            val bottom = if (x.numbers) 16f else 0f
+            val bottom = if (x.numbers || x.footer.isNotBlank()) 16f else 0f
             val area = RectF(margin, margin + top, w - margin, h - margin - bottom)
-            val pt = paint(o)
+            val pt = paint(o, x.eco)
             fun bmp(i: Int): Bitmap = Images.cropArea(src.page(i), x.crop)
             fun done(b: Bitmap) { if (mime == "application/pdf") b.recycle() }
             val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.DKGRAY; textSize = 8f; textAlign = Paint.Align.CENTER }
@@ -289,6 +299,10 @@ object PrintPrep {
         if (x.numbers) {
             tp.textAlign = Paint.Align.CENTER
             c.drawText("$n / $total", w / 2, h - m - 5f, tp)
+        }
+        if (x.footer.isNotBlank()) {
+            tp.textAlign = Paint.Align.LEFT
+            c.drawText(x.footer, m + 4f, h - m - 5f, tp)
         }
         val wm = x.watermark.trim()
         if (wm.isNotEmpty()) {

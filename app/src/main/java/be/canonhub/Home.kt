@@ -36,6 +36,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -219,6 +224,11 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
             Modifier.fillMaxWidth()) { go(Screen.Calendar) }
         ToolTile("Cartes, affiches et plus", "Cartes postales, vœux, faire-part, collages, visite", Icons.Filled.Palette, Brand.Studio, false,
             Modifier.fillMaxWidth()) { go(Screen.Studio) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile("Papeterie", "Ligné, carreaux, partitions", Icons.Filled.ViewModule, Brand.Docs, false, Modifier.weight(1f)) { go(Screen.Stationery) }
+            ToolTile("Courrier", "Enveloppes, étiquettes", Icons.Filled.Mail, Brand.Docs, false, Modifier.weight(1f)) { go(Screen.Mail) }
+            ToolTile("Remplir PDF", "Texte, signature", Icons.Filled.EditNote, Brand.Docs, false, Modifier.weight(1f)) { go(Screen.PdfFill) }
+        }
 
         // ----- Activité -----
         Card(
@@ -227,7 +237,12 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Label("Activité depuis l'installation")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Label("Activité depuis l'installation") }
+                    TextButton(onClick = { go(Screen.Stats) }) {
+                        Icon(Icons.Filled.BarChart, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Statistiques")
+                    }
+                }
                 Row {
                     Stat(prefs.counter("prints"), "impressions", Brand.Print[0], Modifier.weight(1f))
                     Stat(prefs.counter("copies"), "copies", Brand.Copy[1], Modifier.weight(1f))

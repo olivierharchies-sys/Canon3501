@@ -266,14 +266,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
     /** 600 dpi et plus : prénumérisation rapide, plus petite zone (depuis le coin repère) contenant les documents. */
     suspend fun prescanZone(): Area {
         msg = "Prénumérisation…"
-        val pre = ScanService.keep(ctx) { Escl.scan(ip, 75, true, Area.A4) }
-        val ext = withContext(Dispatchers.Default) {
-            Images.decode(pre, 1000)?.let { b -> Images.docExtents(b, 75f * b.width / (Area.A4.w * 75 / 300).coerceAtLeast(1), count) }
-        }
-        if (ext.isNullOrEmpty()) return Area.A4
-        val r = ext.maxOf { it.right } + 3f; val btm = ext.maxOf { it.bottom } + 3f
-        return listOf(Area.Card, Area.Photo, Area.A5, Area.A4)
-            .firstOrNull { it.w / 300f * 25.4f >= r && it.h / 300f * 25.4f >= btm } ?: Area.A4
+        return ScanFast.zone(ctx, ip, count)
     }
 
     suspend fun autoCopy(): String {

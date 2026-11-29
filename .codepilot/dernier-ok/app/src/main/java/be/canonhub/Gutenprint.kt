@@ -273,6 +273,7 @@ object Gutenprint {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         fun step(m: String) { main.post { onStep(m) } }
         var sent = 0L
+        var pagesSent = 0
         val head = java.io.ByteArrayOutputStream()
         fun note(d: ByteArray): ByteArray {
             sent += d.size
@@ -309,7 +310,7 @@ object Gutenprint {
                 groups.forEachIndexed { gi, g ->
                     if (gi > 0) {
                         step("séchage ${t.dry} s avant la page ${n + 1}…")
-                        Thread.sleep(t.dry * 1000L)
+                        kotlinx.coroutines.delay(t.dry * 1000L)
                     }
                     val err = nBegin(k, w, h)
                     if (err.isNotEmpty()) throw IOException("pilote : $err")
@@ -335,11 +336,19 @@ object Gutenprint {
                                     cv.restore()
                                 } else pages.drawInto(i, cv, box, fill)
                                 var p = 0
+                                var chroma = 0L
                                 for (y in 0 until h) {
                                     page.getPixels(row, 0, w, 0, y, w, 1)
                                     if (fix != null) Calib.fixRow(row, fix)
-                                    for (c in row) { rgb[p++] = (c shr 16).toByte(); rgb[p++] = (c shr 8).toByte(); rgb[p++] = c.toByte() }
+                                    for (c in row) {
+                                        val r = c shr 16 and 0xFF; val gg = c shr 8 and 0xFF; val b = c and 0xFF
+                                        if (kotlin.math.abs(r - gg) > 28 || kotlin.math.abs(gg - b) > 28) chroma++
+                                        rgb[p++] = r.toByte(); rgb[p++] = gg.toByte(); rgb[p++] = b.toByte()
+                                    }
                                 }
+                                // Statistiques : page couleur si plus de 0,05 % de pixels colorés.
+                                pagesSent++
+                                runCatching { Usage.page(ctx, chroma > w.toLong() * h / 2000, sel["PageSize"].orEmpty()) }
                                 val data = nPage(rgb, w, h) ?: throw IOException("pilote : ${nLastError().ifEmpty { "page refusée" }}")
                                 step("envoi page $n/${seq.size} (${data.size / 1024} Ko)…")
                                 yield(note(data))
@@ -358,10 +367,12 @@ object Gutenprint {
             }
         }
         val kb = sent / 1024
+        // Suivi en arrière-plan : fin d'impression, bourrage, plus de papier, imprimante injoignable.
+        PrintWatch.start(ctx, ip, "$pagesSent page(s) envoyée(s)")
         if (!t.diag) return@withContext "Envoyé à l'imprimante par le pilote intégré ($kb Ko)."
         // Diagnostic : début du flux Gutenprint et état de l'imprimante 3 s après.
         val txt = head.toByteArray().map { val c = it.toInt() and 0xFF; if (c in 32..126) c.toChar() else if (c == 0x1B) '␛' else '·' }.joinToString("")
-        Thread.sleep(3000)
+        kotlinx.coroutines.delay(3000)
         val st = runCatching { Bjnp.readable(Bjnp.status(ip)) }.getOrElse { "illisible" }
         "Envoyé à l'imprimante par le pilote intégré ($kb Ko).\nÉtat : $st\nDébut du flux : $txt"
     }
