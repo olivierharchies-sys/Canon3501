@@ -112,6 +112,9 @@ object CanonTools {
 /** Connexion refusée avant tout envoi (imprimante occupée) : la tâche peut être relancée sans doublon. */
 class BusyException(msg: String) : IOException(msg)
 
+/** Un seul envoi à la fois vers l'imprimante, tous transports confondus (BJNP, LPD). */
+internal val printLock = Any()
+
 /** Protocole réseau propriétaire Canon (port 8611), comme cups-bjnp. */
 object Bjnp {
     private const val PORT = 8611
@@ -195,11 +198,9 @@ object Bjnp {
     }
 
     /** Comme Pixma.Link : numéros de message dès 0, connexion TCP en 3 essais, accusé de réception vérifié. */
-    private val sendLock = Any()
-
     /** Un seul travail à la fois (impression, entretien) : sessions BJNP sérialisées. */
     fun send(ip: String, parts: Iterable<ByteArray>, title: String = "Maintenance", timeout: Int = 8000) =
-        synchronized(sendLock) { sendNow(ip, parts, title, timeout) }
+        synchronized(printLock) { sendNow(ip, parts, title, timeout) }
 
     private fun sendNow(ip: String, parts: Iterable<ByteArray>, title: String, timeout: Int) {
         var seq = 0
@@ -255,7 +256,9 @@ object Lpd {
         if (b != 0) throw IOException("refus LPD ($step, code $b)")
     }
 
-    fun send(ip: String, data: ByteArray, job: String) {
+    fun send(ip: String, data: ByteArray, job: String) = synchronized(printLock) { sendNow(ip, data, job) }
+
+    private fun sendNow(ip: String, data: ByteArray, job: String) {
         var last: Exception = IOException("LPD indisponible")
         for (queue in listOf("auto", "raw", "lp")) {
             try {

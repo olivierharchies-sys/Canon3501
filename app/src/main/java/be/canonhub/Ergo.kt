@@ -607,17 +607,39 @@ object LastFile {
 // =====================================================================
 
 object Shortcuts {
+    private const val USE = "sc_use_"
+
+    /** Compte l'ouverture d'un écran (classement des raccourcis). */
+    fun used(ctx: Context, s: Screen) = runCatching {
+        if (s !in screens.map { it.first }) return@runCatching
+        val p = PrinterPrefs(ctx)
+        p.setInt(USE + s.name, p.int(USE + s.name, 0) + 1)
+    }
+
+    private val screens = listOf(
+        Triple(Screen.Scan, "Numériser", R.drawable.ic_sc_scan),
+        Triple(Screen.Copy, "Copier", R.drawable.ic_sc_copy),
+        Triple(Screen.Print, "Imprimer", R.drawable.ic_sc_print),
+    )
+
+    /**
+     * Tous dynamiques (plus de raccourcis statiques) : les lanceurs n'en montrent que 4.
+     * Ordre : Scan 1 clic, Réimprimer, préréglages, puis écrans les plus ouverts.
+     */
     fun update(ctx: Context) {
         runCatching {
             val p = PrinterPrefs(ctx)
-            val l = mutableListOf<ShortcutInfoCompat>()
+            val l = mutableListOf<ShortcutInfoCompat.Builder>()
+            l += ShortcutInfoCompat.Builder(ctx, "d_quickscan")
+                .setShortLabel("Scan 1 clic")
+                .setIcon(IconCompat.createWithResource(ctx, R.drawable.ic_sc_scan))
+                .setIntent(Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("quick", true))
             if (LastFile.file(ctx) != null) {
                 l += ShortcutInfoCompat.Builder(ctx, "reprint")
                     .setShortLabel("Réimprimer")
                     .setLongLabel("Réimprimer ${LastFile.name(ctx)}".take(25))
                     .setIcon(IconCompat.createWithResource(ctx, R.drawable.ic_sc_print))
                     .setIntent(Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("reprint", true))
-                    .build()
             }
             (PrintPresets.saved(p) + PrintPresets.recent(p)).take(2).forEachIndexed { i, x ->
                 l += ShortcutInfoCompat.Builder(ctx, "preset$i")
@@ -625,9 +647,16 @@ object Shortcuts {
                     .setLongLabel(x.name.take(25))
                     .setIcon(IconCompat.createWithResource(ctx, R.drawable.ic_sc_print))
                     .setIntent(Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("preset", x.json().toString()))
-                    .build()
             }
-            ShortcutManagerCompat.setDynamicShortcuts(ctx, l)
+            // Écrans : les plus ouverts d'abord (à égalité : Numériser, Copier, Imprimer).
+            screens.sortedByDescending { p.int(USE + it.first.name, 0) }.forEach { (s, label, icon) ->
+                l += ShortcutInfoCompat.Builder(ctx, "d_" + s.name)
+                    .setShortLabel(label)
+                    .setIcon(IconCompat.createWithResource(ctx, icon))
+                    .setIntent(Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("screen", s.name))
+            }
+            val max = minOf(4, ShortcutManagerCompat.getMaxShortcutCountPerActivity(ctx)).coerceAtLeast(1)
+            ShortcutManagerCompat.setDynamicShortcuts(ctx, l.take(max).mapIndexed { i, b -> b.setRank(i).build() })
         }
     }
 }

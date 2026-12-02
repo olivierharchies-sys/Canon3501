@@ -45,6 +45,8 @@ object Backup {
         prefNames(ctx).forEach { n ->
             val o = JSONObject()
             ctx.getSharedPreferences(n, Context.MODE_PRIVATE).all.forEach { (k, v) ->
+                // Mot de passe de l'imprimante : jamais exporté (chiffré par une clé propre au téléphone).
+                if (n == "printer" && k.startsWith("ruiPwd")) return@forEach
                 val e = when (v) {
                     is Boolean -> JSONObject().put("t", "b").put("v", v)
                     is Int -> JSONObject().put("t", "i").put("v", v)

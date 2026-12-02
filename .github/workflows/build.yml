@@ -64,10 +64,17 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
-      # Tests unitaires : informatifs, n'empêchent pas la livraison de l'APK.
+      # Tests unitaires : bloquants. En cas d'échec, pas d'APK ; rapport publié.
       - name: Tests unitaires
-        continue-on-error: true
         run: gradle testDebugUnitTest --no-daemon
+
+      - name: Rapport des tests (échec)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rapport-tests
+          path: app/build/reports/tests/
+          retention-days: 3
 
       - uses: actions/upload-artifact@v6
         with:

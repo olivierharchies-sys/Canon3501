@@ -26,6 +26,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -221,6 +223,12 @@ class ScanService : android.app.Service() {
     override fun onBind(intent: Intent?): android.os.IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL) {
+            // Bouton « Annuler » de la notification : arrête les numérisations en cours.
+            jobs.forEach { it.cancel() }
+            if (!active()) stopSelf()
+            return START_NOT_STICKY
+        }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Traitement en cours", NotificationManager.IMPORTANCE_LOW))
         val n = NotificationCompat.Builder(this, CH)
@@ -265,6 +273,17 @@ class ScanService : android.app.Service() {
 
         fun active() = users.get() > 0
 
+        private const val ACTION_CANCEL = "be.canonhub.CANCEL"
+
+        /** Numérisations en cours, annulables depuis la notification. */
+        private val jobs = java.util.concurrent.ConcurrentHashMap.newKeySet<kotlinx.coroutines.Job>()
+
+        private fun cancelAction(ctx: Context, b: NotificationCompat.Builder) {
+            if (jobs.isEmpty()) return
+            val i = Intent(ctx, ScanService::class.java).setAction(ACTION_CANCEL)
+            b.addAction(0, "Annuler", PendingIntent.getService(ctx, 41, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
+
         /** Met à jour la notification du service avec l'étape en cours. */
         @android.annotation.SuppressLint("MissingPermission")
         fun progress(ctx: Context, title: String, text: String) {
@@ -278,6 +297,7 @@ class ScanService : android.app.Service() {
                     .setOngoing(true).setOnlyAlertOnce(true)
                     .setProgress(100, ((f ?: 0f) * 100).toInt(), f == null)
                     .setContentIntent(Notif.resume(ctx))
+                    .also { cancelAction(ctx, it) }
                     .build()
                 NotificationManagerCompat.from(ctx).notify(ID, n)
             }
@@ -303,11 +323,22 @@ class ScanService : android.app.Service() {
             }, wait)
         }
 
-        /** Exécute [block] en gardant l'appli active (service au premier plan). */
+        /** Exécute [block] en gardant l'appli active (service au premier plan), annulable depuis la notification. */
         suspend fun <T> keep(ctx: Context, block: suspend () -> T): T {
             hold(ctx)
             try {
-                return block()
+                return kotlinx.coroutines.coroutineScope {
+                    val d = async { block() }
+                    jobs += d
+                    try {
+                        d.await()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        // Annulé par l'utilisateur (l'appelant, lui, est toujours actif) : erreur lisible.
+                        if (isActive) throw java.io.IOException("Annulé") else throw e
+                    } finally {
+                        jobs -= d
+                    }
+                }
             } finally {
                 release(ctx)
             }

@@ -99,8 +99,23 @@ class PrinterPrefs(ctx: Context) {
         set(v) = sp.edit().putLong("lastInkNotify", v).apply()
     /** Mot de passe administrateur de l'interface web (outils d'entretien). */
     var ruiPassword: String
-        get() = sp.getString("ruiPwd", "") ?: ""
-        set(v) = sp.edit().putString("ruiPwd", v).apply()
+        get() {
+            val enc = sp.getString("ruiPwdEnc", null)
+            if (enc != null) return Secret.open(enc)
+            // Ancien stockage en clair : migré au premier accès.
+            val old = sp.getString("ruiPwd", "") ?: ""
+            if (old.isNotEmpty() && runCatching { Secret.seal(old) }.isSuccess) ruiPassword = old
+            return old
+        }
+        set(v) {
+            val ed = sp.edit().remove("ruiPwd").remove("ruiPwdEnc")
+            if (v.isNotEmpty()) {
+                // Keystore indisponible (rare) : on garde l'ancien stockage plutôt que perdre le mot de passe.
+                val enc = runCatching { Secret.seal(v) }.getOrNull()
+                if (enc != null) ed.putString("ruiPwdEnc", enc) else ed.putString("ruiPwd", v)
+            }
+            ed.apply()
+        }
     var ippHint: String
         get() = sp.getString("ippHint", "") ?: ""
         set(v) = sp.edit().putString("ippHint", v).apply()

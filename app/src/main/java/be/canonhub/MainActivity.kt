@@ -152,10 +152,12 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
     // Pile de navigation : retour vers l'écran précédent (et non toujours l'accueil).
     var stack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf(Screen.Home)) }
     val screen = stack.last()
+    val ctx0 = LocalContext.current
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     fun push(s: Screen) { stack = stack.filter { it != s } + s }
     /** Onglet : pile remise à zéro ; autre écran : empilé. */
     fun go(s: Screen) {
+        Shortcuts.used(ctx0, s)
         stack = when {
             s == Screen.Home -> listOf(Screen.Home)
             s in TABS -> listOf(Screen.Home, s)
@@ -165,7 +167,6 @@ fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
     var ip by remember { mutableStateOf(prefs.ip) }
     var shared by remember { mutableStateOf<Uri?>(null) }
     var quick by remember { mutableIntStateOf(0) }
-    val ctx0 = LocalContext.current
     val store = remember { ScreenStore() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { store.dispose() } }
     val appScope = rememberCoroutineScope()
