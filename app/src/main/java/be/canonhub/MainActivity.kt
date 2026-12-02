@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -107,6 +110,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = PrinterPrefs(this)
         prefs.loadHints()
+        UiPrefs.load(prefs)
         Calib.load(this)
         if (savedInstanceState == null) incoming.value = intent
         runCatching { WatchWorker.schedule(this) }
@@ -128,7 +132,8 @@ enum class Screen(val title: String) {
     Ink("Encre et état"), Maintenance("Entretien"), Queue("File d'attente"),
     Info("Infos imprimante"), Settings("Réglages"), History("Documents"), Calib("Étalonnage"),
     GpTune("Réglage du pilote"), Calendar("Calendrier photo"), Studio("Créations"),
-    Stationery("Papeterie"), Mail("Enveloppes et étiquettes"), PdfFill("Remplir un PDF"), Stats("Statistiques")
+    Stationery("Papeterie"), Mail("Enveloppes et étiquettes"), PdfFill("Remplir un PDF"), Stats("Statistiques"),
+    Search("Rechercher"), Diag("Diagnostic"), Journal("Journal d'impression")
 }
 
 fun sharedUri(i: Intent): Uri? = when (i.action) {
@@ -137,117 +142,272 @@ fun sharedUri(i: Intent): Uri? = when (i.action) {
     else -> null
 }
 
+/** Écrans qui ont un état « busy » conservé (tâche en cours visible ailleurs). */
+val JOB_SCREENS = listOf(Screen.Print, Screen.Copy, Screen.Scan, Screen.Calendar, Screen.Studio, Screen.PdfFill, Screen.Mail)
+private val TABS = setOf(Screen.Home, Screen.Print, Screen.Copy, Screen.Scan, Screen.History)
+private val EDITORS = setOf(Screen.Studio, Screen.Calendar, Screen.PdfFill, Screen.Stationery, Screen.Mail)
+
 @Composable
 fun App(prefs: PrinterPrefs, incoming: Intent?, consumed: () -> Unit) {
-    var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Screen.Home) }
+    // Pile de navigation : retour vers l'écran précédent (et non toujours l'accueil).
+    var stack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(listOf(Screen.Home)) }
+    val screen = stack.last()
+    fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
+    fun push(s: Screen) { stack = stack.filter { it != s } + s }
+    /** Onglet : pile remise à zéro ; autre écran : empilé. */
+    fun go(s: Screen) {
+        stack = when {
+            s == Screen.Home -> listOf(Screen.Home)
+            s in TABS -> listOf(Screen.Home, s)
+            else -> stack.filter { it != s } + s
+        }
+    }
     var ip by remember { mutableStateOf(prefs.ip) }
     var shared by remember { mutableStateOf<Uri?>(null) }
-    /** Écran d'origine du document à imprimer (calendrier), pour y revenir le modifier. */
-    var editFrom by remember { mutableStateOf<Screen?>(null) }
     var quick by remember { mutableIntStateOf(0) }
-    BackHandler(enabled = screen != Screen.Home) {
-        screen = when {
-            screen == Screen.Calib || screen == Screen.GpTune -> Screen.Settings
-            screen == Screen.Print && editFrom != null -> editFrom!!.also { editFrom = null }
-            else -> Screen.Home
-        }
+    val ctx0 = LocalContext.current
+    val store = remember { ScreenStore() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { store.dispose() } }
+    val appScope = rememberCoroutineScope()
+
+    // Retour prédictif (Android 14+) : l'écran rétrécit en suivant le geste.
+    var backP by remember { mutableFloatStateOf(0f) }
+    androidx.activity.compose.PredictiveBackHandler(enabled = stack.size > 1) { progress ->
+        try {
+            progress.collect { backP = it.progress }
+            pop()
+        } finally { backP = 0f }
     }
 
     // Rappel d'entretien actif par défaut : demande l'autorisation des notifications une fois.
-    val ctx0 = LocalContext.current
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotif && (prefs.clogReminder || prefs.inkAlert) &&
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotif && (prefs.clogReminder || prefs.inkAlert || UiPrefs.doneNotif) &&
             androidx.core.content.ContextCompat.checkSelfPermission(ctx0, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             prefs.askedNotif = true
             notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+        Shortcuts.update(ctx0)
+        ActionsWidget.update(ctx0)
+        withContext(Dispatchers.IO) { Later.list(ctx0) }
     }
 
     LaunchedEffect(incoming) {
         val i = incoming ?: return@LaunchedEffect
-        sharedUri(i)?.let { shared = it; editFrom = null; screen = Screen.Print }
-        i.getStringExtra("screen")?.let { s -> runCatching { Screen.valueOf(s) }.getOrNull()?.let { screen = it } }
-        // Booléen (tuile) ou texte « true » (raccourci XML).
+        sharedUri(i)?.let { shared = it; go(Screen.Print) }
+        i.getStringExtra("screen")?.let { s -> runCatching { Screen.valueOf(s) }.getOrNull()?.let { go(it) } }
+        // Booléen (tuile, widget) ou texte « true » (raccourci XML).
         if (i.getBooleanExtra("quick", false) || i.getStringExtra("quick") == "true") quick++
+        // Widget, raccourci : dernier document imprimé.
+        if (i.getBooleanExtra("reprint", false)) {
+            val u = LastFile.uri(ctx0)
+            if (u != null) { shared = u; go(Screen.Print) } else go(Screen.Print)
+        }
+        // Journal : réimpression d'une entrée.
+        if (i.hasExtra("reprintId")) {
+            val id = i.getLongExtra("reprintId", 0L)
+            Journal.list(ctx0).firstOrNull { it.id == id }?.let { Journal.uri(ctx0, it) }?.let { shared = it; go(Screen.Print) }
+        }
+        // « Copier avec la Canon » (partage) : impression directe en copie A4.
+        if (i.component?.className?.endsWith("CopyShare") == true) sharedUri(i)?.let { PendingPrint.copy = true }
+        // Raccourci de préréglage.
+        i.getStringExtra("preset")?.let { j ->
+            runCatching { PrintPreset.of(org.json.JSONObject(j)) }.getOrNull()?.let { PendingPrint.preset = it; go(Screen.Print) }
+        }
         consumed()
     }
 
+    // Navigation demandée par un écran (diagnostic, recherche…).
+    val navReq = Nav.request
+    LaunchedEffect(navReq) { navReq?.let { Nav.request = null; go(it) } }
+
     val snack = remember { androidx.compose.material3.SnackbarHostState() }
-    // Scan « 1 clic » (tuile, raccourci) : profil des réglages, enregistré dans Documents.
+    // Scan « 1 clic » (tuile, raccourci, widget) : profil des réglages, enregistré dans Documents.
     LaunchedEffect(quick) {
         if (quick == 0) return@LaunchedEffect
-        screen = Screen.Home
+        go(Screen.Home)
         val r = try {
             val (u, mime, f) = QuickScan.run(ctx0)
-            screen = Screen.History
+            go(Screen.History)
             if (f.share) share(ctx0, u, mime)
             "Scan enregistré (${f.type.label}, ${f.dpi} dpi)."
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "Scan 1 clic : échec (${e.message})" }
         snack.showSnackbar(r)
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalSnack provides snack) {
-    // Écrans principaux : en-tête graphique propre, sans barre de titre.
-    val tabs = setOf(Screen.Home, Screen.Print, Screen.Copy, Screen.Scan, Screen.History)
+
+    // État de l'imprimante partagé, rafraîchi chaque minute quand l'appli est visible.
+    val live = remember { PrinterLive() }
+    LaunchedEffect(ip, live.tick) {
+        live.status = null
+        if (ip.isBlank()) return@LaunchedEffect
+        val act = ctx0 as? ComponentActivity
+        while (true) {
+            if (act == null || act.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                val st = runCatching { homeStatus(ip) }.getOrNull()
+                live.status = st
+                if (st != null) ActionsWidget.update(ctx0, st)
+                // Impressions en attente : envoyées dès que l'imprimante répond.
+                if (st?.online == true && withContext(Dispatchers.IO) { Later.list(ctx0) }.isNotEmpty()) Later.kick(ctx0)
+            }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+
+    // Traitements en cours (tous écrans) : écran allumé, notification, fin signalée.
+    store.version
+    val running = JOB_SCREENS.mapNotNull { sc ->
+        if (store.state<Boolean>("${sc.name}.busy")?.value == true) sc to (store.state<String>("${sc.name}.msg")?.value.orEmpty()) else null
+    }
+    KeepAwake(running.isNotEmpty())
+    JobWatch(store, running, screen, snack) { go(it) }
+
+    val clog = prefs.clogReminder && (daysSince(prefs.lastPrint) ?: 0L) >= prefs.clogDays
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    val navItems = listOf(
+        Triple(Screen.Home, "Accueil", Icons.Filled.Home),
+        Triple(Screen.Print, "Imprimer", Icons.Filled.Print),
+        Triple(Screen.Copy, "Copier", Icons.Filled.ContentCopy),
+        Triple(Screen.Scan, "Numériser", Icons.Filled.DocumentScanner),
+        Triple(Screen.History, "Documents", Icons.Filled.Folder),
+    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalSnack provides snack, LocalStore provides store, LocalAppScope provides appScope, LocalPrinter provides live,
+    ) {
     Scaffold(snackbarHost = { androidx.compose.material3.SnackbarHost(snack) }, topBar = {
-        if (screen !in tabs) TopAppBar(
-            title = { Text(screen.title, fontWeight = FontWeight.SemiBold) },
-            navigationIcon = {
-                IconButton(onClick = { screen = if (screen == Screen.Calib || screen == Screen.GpTune) Screen.Settings else Screen.Home }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour")
-                }
-            },
-        )
+        // Accueil : rien (sinon le contenu passerait sous la barre d'état).
+        if (screen != Screen.Home) Column {
+            // Écrans principaux : en-tête graphique propre, sans barre de titre.
+            if (screen !in TABS) TopAppBar(
+                title = { Text(screen.title, fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = { pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                },
+            )
+            if (screen != Screen.Home) StatusStrip(
+                if (screen in TABS) Modifier.statusBarsPadding() else Modifier,
+                ip, if (clog) daysSince(prefs.lastPrint) else null,
+                running.filter { it.first != screen },
+                onMaint = { push(Screen.Maintenance) }, onJob = { go(it) },
+            )
+        }
     }, bottomBar = {
-        androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-            listOf(
-                Triple(Screen.Home, "Accueil", Icons.Filled.Home),
-                Triple(Screen.Print, "Imprimer", Icons.Filled.Print),
-                Triple(Screen.Copy, "Copier", Icons.Filled.ContentCopy),
-                Triple(Screen.Scan, "Numériser", Icons.Filled.DocumentScanner),
-                Triple(Screen.History, "Documents", Icons.Filled.Folder),
-            ).forEach { (sc, label, icon) ->
+        if (!wide) androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            navItems.forEach { (sc, label, icon) ->
                 NavigationBarItem(
                     selected = screen == sc,
-                    onClick = { if (sc != Screen.Print) editFrom = null; screen = sc },
-                    icon = { Icon(icon, null) },
+                    onClick = { go(sc) },
+                    icon = { NavIcon(icon, running.any { it.first == sc }) },
                     label = { Text(label, maxLines = 1) },
                 )
             }
         }
     }) { pad ->
-        val m = Modifier.padding(pad)
-        val go: (Screen) -> Unit = { screen = it }
-        val needIp = @Composable { NeedIp(m) { screen = Screen.Settings } }
-        val setIp: (String) -> Unit = { prefs.ip = it; ip = it.trim() }
-        when (screen) {
-            Screen.Home -> HomeScreen(m, prefs, ip, setIp, go)
-            Screen.Print -> PrintScreen(m, prefs, ip, shared, onEdit = editFrom?.let { b -> { screen = b } }, editLabel = when (editFrom) {
-                Screen.Studio -> "Modifier la création"
-                Screen.Calendar -> "Modifier le calendrier"
-                Screen.PdfFill -> "Modifier les ajouts"
-                else -> "Modifier"
-            }) { shared = null }
-            Screen.Scan -> if (ip.isBlank()) needIp() else ScanScreen(m, ip)
-            Screen.Copy -> if (ip.isBlank()) needIp() else CopyScreen(m, prefs, ip)
-            Screen.Ink -> if (ip.isBlank()) needIp() else InkScreen(m, prefs, ip)
-            Screen.Maintenance -> MaintenanceScreen(m, prefs, ip, go)
-            Screen.Queue -> if (ip.isBlank()) needIp() else QueueScreen(m, ip)
-            Screen.Info -> if (ip.isBlank()) needIp() else InfoScreen(m, ip)
-            Screen.Settings -> SettingsScreen(m, prefs, ip, setIp, onGpTune = { go(Screen.GpTune) }) { go(Screen.Calib) }
-            Screen.GpTune -> GpTuneScreen(m, prefs, ip)
-            Screen.Calib -> CalibScreen(m, ip)
-            Screen.History -> HistoryScreen(m)
-            Screen.Calendar -> CalendarScreen(m) { u -> shared = u; editFrom = Screen.Calendar; screen = Screen.Print }
-            Screen.Studio -> StudioScreen(m, prefs, ip) { u -> shared = u; editFrom = Screen.Studio; screen = Screen.Print }
-            Screen.Stationery -> StationeryScreen(m) { u -> shared = u; editFrom = Screen.Stationery; screen = Screen.Print }
-            Screen.Mail -> MailScreen(m) { u -> shared = u; editFrom = Screen.Mail; screen = Screen.Print }
-            Screen.PdfFill -> PdfFillScreen(m) { u -> shared = u; editFrom = Screen.PdfFill; screen = Screen.Print }
-            Screen.Stats -> StatsScreen(m)
+        Row(Modifier.fillMaxSize().padding(pad)) {
+            // Tablette, paysage : barre latérale.
+            if (wide) androidx.compose.material3.NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+            ) {
+                navItems.forEach { (sc, label, icon) ->
+                    androidx.compose.material3.NavigationRailItem(
+                        selected = screen == sc, onClick = { go(sc) },
+                        icon = { NavIcon(icon, running.any { it.first == sc }) }, label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+            androidx.compose.foundation.layout.Box(
+                Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                    val k = 1f - 0.08f * backP
+                    scaleX = k; scaleY = k
+                    translationX = 40.dp.toPx() * backP
+                    clip = backP > 0f
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp * backP)
+                },
+            ) {
+                androidx.compose.animation.Crossfade(screen, animationSpec = androidx.compose.animation.core.tween(160), label = "nav") { sc ->
+                    ScreenHost(sc, prefs, ip, { prefs.ip = it; ip = it.trim() }, shared, { shared = null }, stack, ::go, ::push, ::pop) { u ->
+                        shared = u; push(Screen.Print)
+                    }
+                }
+            }
         }
     }
+    }
+}
+
+@Composable
+private fun NavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, busy: Boolean) {
+    androidx.compose.material3.BadgedBox(badge = { if (busy) androidx.compose.material3.Badge() }) { Icon(icon, null) }
+}
+
+@Composable
+private fun ScreenHost(
+    screen: Screen, prefs: PrinterPrefs, ip: String, setIp: (String) -> Unit,
+    shared: Uri?, clearShared: () -> Unit, stack: List<Screen>,
+    go: (Screen) -> Unit, push: (Screen) -> Unit, pop: () -> Unit,
+    toPrint: (Uri) -> Unit,
+) {
+    val m = Modifier
+    val needIp = @Composable { NeedIp(m) { push(Screen.Settings) } }
+    // Document venu d'un éditeur : « Modifier » y revient (retour arrière).
+    val editFrom = if (screen == Screen.Print) stack.getOrNull(stack.size - 2)?.takeIf { it in EDITORS } else null
+    when (screen) {
+        Screen.Home -> HomeScreen(m, prefs, ip, setIp, go, push)
+        Screen.Print -> PrintScreen(m, prefs, ip, shared, onEdit = editFrom?.let { { pop() } }, editLabel = when (editFrom) {
+            Screen.Studio -> "Modifier la création"
+            Screen.Calendar -> "Modifier le calendrier"
+            Screen.PdfFill -> "Modifier les ajouts"
+            else -> "Modifier"
+        }, clearShared = clearShared)
+        Screen.Scan -> if (ip.isBlank()) needIp() else ScanScreen(m, ip)
+        Screen.Copy -> if (ip.isBlank()) needIp() else CopyScreen(m, prefs, ip)
+        Screen.Ink -> if (ip.isBlank()) needIp() else InkScreen(m, prefs, ip)
+        Screen.Maintenance -> MaintenanceScreen(m, prefs, ip, push)
+        Screen.Queue -> if (ip.isBlank()) needIp() else QueueScreen(m, ip)
+        Screen.Info -> if (ip.isBlank()) needIp() else InfoScreen(m, ip)
+        Screen.Settings -> SettingsScreen(m, prefs, ip, setIp, onGpTune = { push(Screen.GpTune) }) { push(Screen.Calib) }
+        Screen.GpTune -> GpTuneScreen(m, prefs, ip)
+        Screen.Calib -> CalibScreen(m, ip)
+        Screen.History -> HistoryScreen(m)
+        Screen.Calendar -> CalendarScreen(m, toPrint)
+        Screen.Studio -> StudioScreen(m, prefs, ip, toPrint)
+        Screen.Stationery -> StationeryScreen(m, toPrint)
+        Screen.Mail -> MailScreen(m, toPrint)
+        Screen.PdfFill -> PdfFillScreen(m, toPrint)
+        Screen.Stats -> StatsScreen(m)
+        Screen.Search -> SearchScreen(m)
+        Screen.Diag -> DiagScreen(m, ip)
+        Screen.Journal -> JournalScreen(m)
+    }
+}
+
+/** Fin d'un traitement : vibration, bandeau (autre écran) ou notification (appli en arrière-plan). */
+@Composable
+private fun JobWatch(store: ScreenStore, running: List<Pair<Screen, String>>, current: Screen, snack: androidx.compose.material3.SnackbarHostState, go: (Screen) -> Unit) {
+    val ctx = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val prev = remember { mutableStateOf(emptySet<Screen>()) }
+    val now = running.map { it.first }.toSet()
+    val head = running.firstOrNull()
+    LaunchedEffect(head?.first, head?.second) { head?.let { ScanService.progress(ctx, it.first.title, it.second) } }
+    LaunchedEffect(now) {
+        val done = prev.value - now
+        prev.value = now
+        done.forEach { sc ->
+            val text = (Results.take(sc.name) ?: store.state<String>("${sc.name}.msg")?.value.orEmpty()).ifBlank { "Terminé." }
+            val bad = text.contains("chec", ignoreCase = true) || text.startsWith("Annul")
+            if (bad) Buzz.err(view) else Buzz.ok(view)
+            if (!UiPrefs.doneNotif) return@forEach
+            val visible = (ctx as? ComponentActivity)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) != false
+            if (!visible) DoneNotif.show(ctx, sc, text)
+            else if (sc != current && sc != Screen.Scan) launch {
+                if (snack.showSnackbar("${sc.title} : $text", "Voir", duration = androidx.compose.material3.SnackbarDuration.Short) ==
+                    androidx.compose.material3.SnackbarResult.ActionPerformed
+                ) go(sc)
+            }
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package be.canonhub
 
@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -208,7 +209,7 @@ fun docInfo(ctx: Context, uri: Uri): DocInfo {
 
 /** Carte du document : vignette, nom, pages ; ou zone « choisir un fichier ». */
 @Composable
-fun DocCard(info: DocInfo?, hasFile: Boolean, onPick: () -> Unit, onClear: () -> Unit) {
+fun DocCard(info: DocInfo?, hasFile: Boolean, onPick: () -> Unit, onZoom: (() -> Unit)? = null, onClear: () -> Unit) {
     if (!hasFile) {
         val c = MaterialTheme.colorScheme.primary
         Box(
@@ -237,23 +238,29 @@ fun DocCard(info: DocInfo?, hasFile: Boolean, onPick: () -> Unit, onClear: () ->
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(76.dp, 104.dp).clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .then(if (onZoom != null) Modifier.clickable(onClick = onZoom) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 val t = info?.thumb
-                if (t != null) Image(t.asImageBitmap(), "Aperçu", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (info == null) Skeleton(Modifier.fillMaxSize())
+                else if (t != null) Image(t.asImageBitmap(), "Aperçu", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else Icon(if (info?.mime == "application/pdf") Icons.Filled.PictureAsPdf else Icons.Filled.Photo, null,
                     tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(info?.name ?: "Chargement…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                if (info == null) Skeleton(Modifier.fillMaxWidth(0.7f).height(18.dp))
+                else Text(info.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 info?.let {
                     Hint((if (it.mime == "application/pdf") "PDF" else "Image") + (if (it.pages > 0) " · ${it.pages} page${if (it.pages > 1) "s" else ""}" else "") +
                         (if (it.wide) " · paysage" else " · portrait"))
                 }
-                OutlinedButton(onClick = onPick) { Text("Changer") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onPick) { Text("Changer") }
+                    if (onZoom != null) TextButton(onClick = onZoom) { Text("Aperçu") }
+                }
             }
             IconButton(onClick = onClear) { Icon(Icons.Filled.Close, "Retirer") }
         }
@@ -289,33 +296,58 @@ fun PrintScreen(
     clearShared: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var file by remember { mutableStateOf<Uri?>(null) }
-    var editable by remember { mutableStateOf(false) }
+    // Portée conservée : l'impression continue si l'on change d'onglet.
+    val scope = keepScope("Print")
+    val snack = LocalSnack.current
+    val appScope = LocalAppScope.current
+    var file by keep("Print.file") { mutableStateOf<Uri?>(null) }
+    var editable by keep("Print.editable") { mutableStateOf(false) }
     LaunchedEffect(shared) { if (shared != null) { file = shared; editable = onEdit != null; clearShared() } }
     val info by produceState<DocInfo?>(null, file) {
         value = null
         value = file?.let { u -> withContext(Dispatchers.IO) { docInfo(ctx, u) } }
     }
 
-    var route by remember { mutableStateOf(prefs.printRoute.let { if (it == Route.Driver && !Gutenprint.available) Route.Android else it }) }
+    var route by keep("Print.route") { mutableStateOf(prefs.printRoute.let { if (it == Route.Driver && !Gutenprint.available) Route.Android else it }) }
     fun setRoute(r: Route) { route = r; prefs.printRoute = r }
-    var opts by remember { mutableStateOf(printOptsOf(prefs.printOpts)) }
+    var opts by keep("Print.opts") { mutableStateOf(printOptsOf(prefs.printOpts)) }
     fun setOpts(o: PrintOpts) { opts = o; prefs.printOpts = o.save() }
-    var copies by remember { mutableIntStateOf(1) }
-    var collate by remember { mutableStateOf(true) }
-    var range by remember { mutableStateOf("") }
-    var reverse by remember { mutableStateOf(false) }
-    var duplex by remember { mutableStateOf(false) }
-    var versoRev by remember { mutableStateOf(false) }
-    var verso by remember { mutableStateOf<File?>(null) }
-    var versoOpts by remember { mutableStateOf<PrintOpts?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    var copies by keep("Print.copies") { mutableIntStateOf(1) }
+    var collate by keep("Print.collate") { mutableStateOf(true) }
+    var range by keep("Print.range") { mutableStateOf("") }
+    var reverse by keep("Print.reverse") { mutableStateOf(false) }
+    var duplex by keep("Print.duplex") { mutableStateOf(false) }
+    var versoRev by keep("Print.versoRev") { mutableStateOf(false) }
+    var verso by keep("Print.verso") { mutableStateOf<File?>(null) }
+    var versoOpts by keep("Print.versoOpts") { mutableStateOf<PrintOpts?>(null) }
+    var busy by keep("Print.busy") { mutableStateOf(false) }
+    var msg by keep("Print.msg") { mutableStateOf("") }
     val drv = rememberDriver(prefs, route == Route.Driver)
-    var extras by remember { mutableStateOf(Extras()) }
-    var outF by remember { mutableStateOf(OutFmt()) }
+    var extras by keep("Print.extras") { mutableStateOf(Extras()) }
+    var outF by keep("Print.outF") { mutableStateOf(OutFmt()) }
     var cropOpen by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(false) }
+    /** 0 = document, 1 = planche photos. */
+    var mode by keep("Print.mode") { mutableIntStateOf(0) }
+    var open by keep("Print.open") { mutableStateOf(setOf<String>()) }
+    val jumps = remember { Jumps() }
+    fun toggle(k: String) { open = if (k in open) open - k else open + k }
+    fun jump(k: String) {
+        open = open + k
+        scope.launch { kotlinx.coroutines.delay(260); jumps.req(k).bringIntoView() }
+    }
+
+    // ----- Préréglages -----
+    var saved by remember { mutableStateOf(PrintPresets.saved(prefs)) }
+    var recent by remember { mutableStateOf(PrintPresets.recent(prefs)) }
+    fun current(name: String = "") = PrintPreset(name, route, opts.save(), drv.sel, copies, duplex, extras.eco)
+    fun applyPreset(p: PrintPreset) {
+        setRoute(if (p.route == Route.Driver && !Gutenprint.available) Route.Android else p.route)
+        setOpts(printOptsOf(p.opts))
+        p.gp.forEach { (k, v) -> drv.set(k, v) }
+        copies = p.copies.coerceIn(1, 99); duplex = p.duplex; extras = extras.copy(eco = p.eco)
+        scope.launch { snack.showSnackbar("Préréglage appliqué : ${p.name.ifBlank { p.describe() }}") }
+    }
 
     /** Pilote intégré : brouillon, N&B ou plusieurs pages par feuille passent d'abord par un PDF préparé. */
     suspend fun driverPrint(uri: Uri, mime: String, oneCopy: Boolean, o: PrintOpts = opts, rg0: String = range): String {
@@ -364,8 +396,14 @@ fun PrintScreen(
 
     fun go(uri0: Uri) {
         val mime0 = ctx.contentResolver.getType(uri0) ?: info?.mime ?: "application/octet-stream"
+        val name0 = info?.name ?: "document"
+        // Réglage utilisé : proposé en « récent » et en raccourci.
+        PrintPresets.pushRecent(prefs, current(current().describe()))
+        recent = PrintPresets.recent(prefs)
+        val summary = current().describe()
         scope.launch {
             busy = true; msg = "Préparation…"
+            val jid = withContext(Dispatchers.IO) { runCatching { Journal.add(ctx, uri0, mime0, name0, summary) }.getOrNull() }
             msg = try {
                 // Mise en page et ajouts : PDF préparé d'abord, puis imprimé tel quel.
                 val x = extras.copy(size = if (extras.mode == Imposition.Normal && opts.nUp == 1) outF.target() else null)
@@ -390,7 +428,36 @@ fun PrintScreen(
                     else "$s Recto imprimé ? Retournez la pile, remettez-la dans le bac, puis « Imprimer le verso »."
                 } else output(uri, mime, o = o, rg0 = rg)
             } catch (e: Exception) { "Échec : ${e.message}" }
+            jid?.let { id -> withContext(Dispatchers.IO) { Journal.finish(ctx, id, msg) } }
             busy = false
+        }
+    }
+
+    // ----- Avant l'envoi : gros travail, imprimante hors ligne -----
+    var confirmBig by remember { mutableStateOf<Uri?>(null) }
+    var askLater by remember { mutableStateOf<Uri?>(null) }
+    val live = LocalPrinter.current
+    fun sheetsNow(): Int = Estimate.sheets(
+        Estimate.pages(if (route == Route.Driver) range else "", info?.pages ?: 0), if (route == Route.Driver || route == Route.Ipp) copies else 1,
+        if (extras.mode == Imposition.Normal) opts.nUp else 1, extras.mode, extras.poster, duplex,
+    )
+    fun later(uri0: Uri) {
+        val mime0 = ctx.contentResolver.getType(uri0) ?: info?.mime ?: "application/pdf"
+        val name0 = info?.name ?: "document"
+        val pr = current(current().describe())
+        scope.launch {
+            msg = try {
+                withContext(Dispatchers.IO) { Later.add(ctx, uri0, mime0, name0, pr, range) }
+                "Mis en attente : impression dès que l'imprimante répond."
+            } catch (e: Exception) { "Mise en attente impossible : ${e.message}" }
+        }
+    }
+    fun request(uri0: Uri, checked: Boolean = false) {
+        val big = sheetsNow() > 20 || (opts.quality == Quality.High && sheetsNow() > 5)
+        when {
+            !checked && big && route != Route.CanonApp -> confirmBig = uri0
+            live.status?.online == false && Later.supports(route) -> askLater = uri0
+            else -> go(uri0)
         }
     }
 
@@ -399,9 +466,30 @@ fun PrintScreen(
     }
     fun pick() = picker.launch(arrayOf("application/pdf", "image/*"))
 
+    // Préréglage venu d'un raccourci : appliqué, puis choix du document si aucun.
+    val pending = PendingPrint.preset
+    LaunchedEffect(pending) {
+        if (pending == null) return@LaunchedEffect
+        PendingPrint.preset = null
+        mode = 0
+        applyPreset(pending)
+        if (file == null) pick()
+    }
+
+    // « Copier avec la Canon » : A4, 1 page par feuille, envoi dès le document chargé.
+    LaunchedEffect(PendingPrint.copy, info) {
+        val f = file
+        if (!PendingPrint.copy || f == null || info == null) return@LaunchedEffect
+        PendingPrint.copy = false
+        mode = 0; copies = 1; range = ""; duplex = false
+        extras = Extras()
+        setOpts(opts.copy(paper = Paper.A4, nUp = 1, fill = false, borderless = false))
+        request(f)
+    }
+
     // Planche photos : format de case en cm (largeur × hauteur, portrait).
     val sheetSizes = listOf("Identité 3,5×4,5" to (3.5f to 4.5f), "5×5" to (5f to 5f), "6×9" to (6f to 9f), "9×13" to (8.9f to 12.7f), "10×15" to (10.2f to 15.2f))
-    var sheet by remember { mutableIntStateOf(0) }
+    var sheet by keep("Print.sheet") { mutableIntStateOf(0) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -422,8 +510,16 @@ fun PrintScreen(
 
     val pages = info?.pages ?: 0
     val multi = route == Route.Driver || route == Route.Ipp
+    val paperLabel = if (route == Route.Driver) drv.text("PageSize") ?: "A4" else opts.paper.label
+    val sheetMode = mode == 1
     ActionScreen(m, bottom = {
         StatusMsg(msg, busy)
+        ErrorActions(
+            msg, busy,
+            onRetry = file?.let { f -> { go(f) } },
+            onOther = { UiPrefs.expert = true; jump("route") },
+            onLater = file?.takeIf { Later.supports(route) }?.let { f -> { later(f) } },
+        )
         verso?.let { v ->
             BigButton("Imprimer le verso", Icons.Filled.FlipToBack, Brand.Copy, busy = busy) {
                 scope.launch {
@@ -434,7 +530,15 @@ fun PrintScreen(
             }
         }
         val f = file
-        BigButton(
+        if (!sheetMode && f != null && !busy && route != Route.CanonApp) Hint(
+            Estimate.text(
+                Estimate.pages(if (route == Route.Driver) range else "", pages), if (multi) copies else 1,
+                if (extras.mode == Imposition.Normal) opts.nUp else 1, extras.mode, extras.poster, duplex, opts.quality, opts.color,
+            ),
+        )
+        if (sheetMode) BigButton("Choisir la photo et imprimer", Icons.Filled.PhotoLibrary, Brand.Print, busy = busy) {
+            photoPicker.launch(arrayOf("image/*"))
+        } else BigButton(
             when {
                 f == null -> "Choisir un document"
                 route == Route.CanonApp -> "Ouvrir dans Canon PRINT"
@@ -442,20 +546,71 @@ fun PrintScreen(
                 else -> "Imprimer"
             },
             if (f == null) Icons.Filled.UploadFile else Icons.Filled.Print, Brand.Print, busy = busy,
-        ) { if (f == null) pick() else go(f) }
+        ) { if (f == null) pick() else request(f) }
     }) {
-        Hero(
-            "Imprimer",
-            "${route.label} · ${if (route == Route.Driver) drv.text("PageSize") ?: "A4" else opts.paper.label} · " +
-                (if (opts.color) "Couleur" else "N&B"),
-            Icons.Filled.Print, Brand.Print,
+        Hero("Imprimer", "${route.label} · $paperLabel · " + (if (opts.color) "Couleur" else "N&B"), Icons.Filled.Print, Brand.Print)
+
+        // Mode : document ou planche photos.
+        Segmented(listOf(0, 1), mode, { if (it == 0) "Document" else "Planche photos" },
+            { if (it == 0) Icons.Filled.Description else Icons.Filled.PhotoLibrary }) { mode = it }
+
+        // Préréglages : enregistrés, récents, « Enregistrer ».
+        PresetBar(
+            saved, recent, { current() }, ::applyPreset,
+            onSave = { n ->
+                val l = PrintPresets.saved(prefs).filter { it.name != n } + current(n)
+                PrintPresets.setSaved(prefs, l); saved = l; Shortcuts.update(ctx)
+            },
+            onDelete = { p ->
+                val before = saved
+                saved = saved - p
+                undoable(appScope, snack, "Préréglage « ${p.name} » supprimé", onUndo = { saved = before }) {
+                    PrintPresets.setSaved(prefs, PrintPresets.saved(prefs).filter { it.name != p.name }); Shortcuts.update(ctx)
+                }
+            },
         )
-        DocCard(info, file != null, ::pick) { file = null; verso = null; msg = ""; editable = false }
-        if (editable && onEdit != null && file != null) OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.Edit, null); Spacer(Modifier.width(6.dp)); Text(editLabel)
+
+        if (!sheetMode) {
+            DocCard(info, file != null, ::pick, onZoom = if (file != null) ({ zoom = true }) else null) {
+                file = null; verso = null; msg = ""; editable = false
+            }
+            if (editable && onEdit != null && file != null) OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Edit, null); Spacer(Modifier.width(6.dp)); Text(editLabel)
+            }
+            // Résumé : une puce par réglage, ouvre la section correspondante.
+            SummaryChips(
+                listOfNotNull(
+                    route.label to "route",
+                    (if (route == Route.Driver) drv.text("MediaType") else opts.type.label)?.let { it.take(22) to "paper" },
+                    opts.orient.label to "layout",
+                    (if (extras.mode != Imposition.Normal) extras.mode.label else if (opts.nUp > 1) "${opts.nUp} pages/feuille" else null)?.let { it to "layout" },
+                    opts.quality.label + (if (extras.eco) " · éco" else "") to "quality",
+                    if (range.isNotBlank()) "Pages $range" to "pages" else null,
+                    if (duplex) "Recto-verso" to "duplex" else null,
+                    if (extras.active() && extras.mode == Imposition.Normal && !extras.eco) "Ajouts" to "extras" else null,
+                ),
+            ) { jump(it) }
+        } else {
+            Section("Planche photos", Icons.Filled.PhotoLibrary, sub = "Une photo répétée sur une feuille A4", accent = Brand.Docs[0]) {
+                Chips(sheetSizes.indices.toList(), sheet, { sheetSizes[it].first }) { sheet = it }
+                Hint("Photo recadrée au centre, traits de coupe gris. Papier photo A4 conseillé.")
+            }
         }
 
-        Section("Envoyer avec", Icons.Filled.Tune, sub = route.sub) {
+        // ----- Essentiel : toujours visible -----
+        Section("Essentiel", Icons.Filled.Tune) {
+            if (!sheetMode && route != Route.Ipp) {
+                if (route == Route.Driver) {
+                    if (drv.err.isNotEmpty()) Text(drv.err, color = MaterialTheme.colorScheme.error)
+                    DriverPicker(drv, "PageSize", "Format", Icons.Filled.CropFree)
+                } else Picker("Format", Icons.Filled.CropFree, Paper.entries.map { it.name to it.label }, opts.paper.name) { setOpts(opts.copy(paper = Paper.valueOf(it))) }
+            }
+            Segmented(listOf(true, false), opts.color, { if (it) "Couleur" else "Noir et blanc" },
+                { if (it) Icons.Filled.Palette else Icons.Filled.FilterBAndW }) { setOpts(opts.copy(color = it)) }
+            if (multi) Counter("Exemplaires", copies, 1..99, Icons.Filled.Collections) { copies = it }
+        }
+
+        if (UiPrefs.expert) CFold("route", "Envoyer avec", Icons.Filled.Tune, open, jumps, sub = route.label, help = "route", onToggle = ::toggle) {
             ChoiceGrid(
                 Route.entries, route, 2, { it.label }, { it.sub }, ::routeIcon,
                 enabled = { it != Route.Driver || Gutenprint.available },
@@ -469,21 +624,28 @@ fun PrintScreen(
             }
         }
 
-        if (route != Route.Ipp) Section("Papier", Icons.Filled.Layers, sub = if (route == Route.Driver) drv.text("MediaType") else opts.type.label) {
+        if (route != Route.Ipp) CFold(
+            "paper", "Papier", Icons.Filled.Layers, open, jumps,
+            sub = if (route == Route.Driver) drv.text("MediaType") else opts.type.label, help = "paper", onToggle = ::toggle,
+        ) {
             if (route == Route.Driver) {
-                if (drv.err.isNotEmpty()) Text(drv.err, color = MaterialTheme.colorScheme.error)
-                DriverPicker(drv, "PageSize", "Format", Icons.Filled.CropFree)
                 DriverPicker(drv, "MediaType", "Type de papier", Icons.Filled.Style)
                 DriverPicker(drv, "InputSlot", "Alimentation", Icons.AutoMirrored.Filled.Input)
                 DriverPicker(drv, "Resolution", "Résolution de l'imprimante", Icons.Filled.HighQuality)
             } else {
-                Picker("Format", Icons.Filled.CropFree, Paper.entries.map { it.name to it.label }, opts.paper.name) { setOpts(opts.copy(paper = Paper.valueOf(it))) }
                 Picker("Type de papier", Icons.Filled.Style, MediaType.entries.map { it.name to it.label }, opts.type.name) { setOpts(opts.copy(type = MediaType.valueOf(it))) }
                 Hint(opts.reminder())
             }
         }
 
-        if (route != Route.Ipp) Section("Mise en page", Icons.AutoMirrored.Filled.ViewQuilt) {
+        if (!sheetMode && route != Route.Ipp) CFold(
+            "layout", "Mise en page", Icons.AutoMirrored.Filled.ViewQuilt, open, jumps,
+            sub = listOfNotNull(
+                opts.orient.label, if (extras.mode != Imposition.Normal) extras.mode.label else "${opts.nUp}/feuille",
+                if (opts.borderless) "sans bordure" else null,
+            ).joinToString(" · "),
+            help = "layout", onToggle = ::toggle,
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val land = when (opts.orient) { Orient.Landscape -> true; Orient.Portrait -> false; Orient.Auto -> info?.wide == true }
                 SheetGlyph(land, opts.nUp, opts.color, Modifier.size(88.dp))
@@ -523,13 +685,14 @@ fun PrintScreen(
             Switcher("Remplir la page", opts.fill, "Photo recadrée pour couvrir la case", Icons.Filled.Crop) { setOpts(opts.copy(fill = it)) }
         }
 
-        if (route != Route.Ipp) Fold(
-            "Ajouts sur les pages", Icons.Filled.Edit,
+        if (UiPrefs.expert && !sheetMode && route != Route.Ipp) CFold(
+            "extras", "Ajouts sur les pages", Icons.Filled.Edit, open, jumps,
             sub = listOfNotNull(
                 extras.watermark.takeIf { it.isNotBlank() }?.let { "Filigrane" }, if (extras.numbers) "Numéros" else null,
                 if (extras.header.isNotBlank() || extras.date) "En-tête" else null, if (extras.mirror) "Miroir" else null,
                 if (extras.footer.isNotBlank()) "Pied de page" else null,
             ).joinToString(" · ").ifEmpty { "Filigrane, numéros, en-tête, miroir" },
+            onToggle = ::toggle,
         ) {
             OutlinedTextField(
                 extras.watermark, { extras = extras.copy(watermark = it) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -561,34 +724,61 @@ fun PrintScreen(
                 onCancel = { cropOpen = false },
             )
         }
-
-        Section("Qualité et couleur", Icons.Filled.Palette) {
-            if (route != Route.Ipp) {
-                Segmented(Quality.entries, opts.quality, { it.label }, ::qualityIcon) { setOpts(opts.copy(quality = it)) }
-                if (opts.quality == Quality.Draft) Hint("Brouillon : couleurs éclaircies, environ 40 % d'encre en moins.")
-                Switcher("Économie d'encre", extras.eco, "Texte noir imprimé en gris foncé, couleurs éclaircies (~25 % d'encre).") {
-                    extras = extras.copy(eco = it)
-                }
-            }
-            Segmented(listOf(true, false), opts.color, { if (it) "Couleur" else "Noir et blanc" },
-                { if (it) Icons.Filled.Palette else Icons.Filled.FilterBAndW }) { setOpts(opts.copy(color = it)) }
+        if (zoom) file?.let { f -> ZoomPreview(f) { zoom = false } }
+        confirmBig?.let { u ->
+            AlertDialog(
+                onDismissRequest = { confirmBig = null },
+                title = { Text("Gros travail") },
+                text = { Text("${sheetsNow()} feuilles" + (if (opts.quality == Quality.High) " en qualité élevée" else "") + ". Papier et encre suffisants ?") },
+                confirmButton = { TextButton(onClick = { confirmBig = null; request(u, checked = true) }) { Text("Imprimer") } },
+                dismissButton = { TextButton(onClick = { confirmBig = null }) { Text("Annuler") } },
+            )
+        }
+        askLater?.let { u ->
+            AlertDialog(
+                onDismissRequest = { askLater = null },
+                title = { Text("Imprimante injoignable") },
+                text = { Text("Mettre en attente ? L'impression partira seule dès que l'imprimante répond.") },
+                confirmButton = { TextButton(onClick = { askLater = null; later(u) }) { Text("Imprimer plus tard") } },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { askLater = null; go(u) }) { Text("Essayer quand même") }
+                        TextButton(onClick = { askLater = null }) { Text("Annuler") }
+                    }
+                },
+            )
         }
 
-        if (multi) Section("Copies et pages", Icons.Filled.ContentCopy, sub = if (pages > 0) "Document : $pages page${if (pages > 1) "s" else ""}" else null) {
-            Counter("Exemplaires", copies, 1..99, Icons.Filled.Collections) { copies = it }
-            if (route == Route.Driver) {
-                if (copies > 1) Switcher("Assembler", collate, if (collate) "1-2-3, 1-2-3" else "1-1, 2-2, 3-3", Icons.Filled.Layers) { collate = it }
-                OutlinedTextField(
-                    range, { range = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Pages (vide = toutes)") }, placeholder = { Text("ex. 1-3, 5") },
-                    leadingIcon = { Icon(Icons.Filled.FormatListNumbered, null) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                )
-                Switcher("Ordre inverse", reverse, "Dernière page d'abord", Icons.Filled.SwapVert) { reverse = it }
+        if (route != Route.Ipp) CFold(
+            "quality", "Qualité", Icons.Filled.HighQuality, open, jumps,
+            sub = opts.quality.label + (if (extras.eco) " · économie d'encre" else ""), help = "quality", onToggle = ::toggle,
+        ) {
+            Segmented(Quality.entries, opts.quality, { it.label }, ::qualityIcon) { setOpts(opts.copy(quality = it)) }
+            if (opts.quality == Quality.Draft) Hint("Brouillon : couleurs éclaircies, environ 40 % d'encre en moins.")
+            Switcher("Économie d'encre", extras.eco, "Texte noir imprimé en gris foncé, couleurs éclaircies (~25 % d'encre).") {
+                extras = extras.copy(eco = it)
             }
         }
 
-        if (route != Route.CanonApp) Fold("Recto-verso manuel", Icons.Filled.FlipToBack, sub = if (duplex) "Activé · impaires puis paires" else "PDF : impaires puis paires") {
+        if (UiPrefs.expert && !sheetMode && route == Route.Driver) CFold(
+            "pages", "Pages", Icons.Filled.FormatListNumbered, open, jumps,
+            sub = (if (range.isBlank()) "Toutes" else "Pages $range") + (if (pages > 0) " · document : $pages p." else ""),
+            onToggle = ::toggle,
+        ) {
+            if (copies > 1) Switcher("Assembler", collate, if (collate) "1-2-3, 1-2-3" else "1-1, 2-2, 3-3", Icons.Filled.Layers) { collate = it }
+            OutlinedTextField(
+                range, { range = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Pages (vide = toutes)") }, placeholder = { Text("ex. 1-3, 5") },
+                leadingIcon = { Icon(Icons.Filled.FormatListNumbered, null) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            )
+            Switcher("Ordre inverse", reverse, "Dernière page d'abord", Icons.Filled.SwapVert) { reverse = it }
+        }
+
+        if (!sheetMode && route != Route.CanonApp) CFold(
+            "duplex", "Recto-verso manuel", Icons.Filled.FlipToBack, open, jumps,
+            sub = if (duplex) "Activé · impaires puis paires" else "PDF : impaires puis paires", help = "duplex", onToggle = ::toggle,
+        ) {
             Switcher("Activer", duplex) { duplex = it }
             if (duplex) {
                 Switcher("Verso en ordre inverse", versoRev) { versoRev = it }
@@ -596,15 +786,7 @@ fun PrintScreen(
             }
         }
 
-        Fold("Planche photos", Icons.Filled.PhotoLibrary, sub = "Une photo répétée sur une feuille A4", accent = Brand.Docs[0]) {
-            Chips(sheetSizes.indices.toList(), sheet, { sheetSizes[it].first }) { sheet = it }
-            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { photoPicker.launch(arrayOf("image/*")) }) {
-                Text("Choisir la photo")
-            }
-            Hint("Photo recadrée au centre, traits de coupe gris. Papier photo A4 conseillé.")
-        }
-
-        Fold("Autres options", Icons.Filled.MoreHoriz) {
+        if (UiPrefs.expert) CFold("more", "Autres options", Icons.Filled.MoreHoriz, open, jumps, onToggle = ::toggle) {
             OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Service d'impression Android")
             }

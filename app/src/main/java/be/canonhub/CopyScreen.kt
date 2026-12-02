@@ -109,33 +109,35 @@ fun CardSteps(frontDone: Boolean) {
 @Composable
 fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var area by remember { mutableStateOf(Area.A4) }
-    var dpi by remember { mutableIntStateOf(300) }
-    var color by remember { mutableStateOf(true) }
-    var copies by remember { mutableIntStateOf(1) }
-    var quality by remember { mutableStateOf(prefs.copyQuality) }
-    var route by remember { mutableStateOf(prefs.copyRoute.let { if (it == Route.Driver && !Gutenprint.available) Route.Android else it }) }
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
-    var front by remember { mutableStateOf<Bitmap?>(null) }
-    var out by remember { mutableStateOf(OutFmt()) }
-    var filt by remember { mutableStateOf(Filter.None) }
-    var batch by remember { mutableStateOf(prefs.copyBatch) }
-    var layout by remember { mutableStateOf(prefs.copyLayout) }
-    var straight by remember { mutableStateOf(prefs.bool("copyStraight", false)) }
-    var corr by remember { mutableStateOf(Fix()) }
-    var preview by remember { mutableStateOf(prefs.bool("copyPreview", false)) }
-    var cropIdx by remember { mutableStateOf<Int?>(null) }
-    var queue by remember { mutableStateOf<List<CopyItem>>(emptyList()) }
-    var sel by remember { mutableIntStateOf(0) }
-    var auto by remember { mutableStateOf(prefs.bool("copyAuto", false)) }
-    var keep by remember { mutableStateOf(prefs.bool("copyKeep", true)) }
-    var count by remember { mutableIntStateOf(prefs.int("copyCount", 0)) }
-    var last by remember { mutableStateOf<List<CopyItem>>(emptyList()) }
-    var saveAsk by remember { mutableStateOf<Classify.Guess?>(null) }
-    var saveType by remember { mutableStateOf(runCatching { OutType.valueOf(prefs.str("copySaveType", "PDF")) }.getOrDefault(OutType.PDF)) }
-    var check by remember { mutableStateOf(prefs.bool("copyCheck", false)) }
+    val scope = keepScope("Copy")
+    val snack = LocalSnack.current
+    val appScope = LocalAppScope.current
+    var area by keep("Copy.area") { mutableStateOf(Area.A4) }
+    var dpi by keep("Copy.dpi") { mutableIntStateOf(300) }
+    var color by keep("Copy.color") { mutableStateOf(true) }
+    var copies by keep("Copy.copies") { mutableIntStateOf(1) }
+    var quality by keep("Copy.quality") { mutableStateOf(prefs.copyQuality) }
+    var route by keep("Copy.route") { mutableStateOf(prefs.copyRoute.let { if (it == Route.Driver && !Gutenprint.available) Route.Android else it }) }
+    var busy by keep("Copy.busy") { mutableStateOf(false) }
+    var msg by keep("Copy.msg") { mutableStateOf("") }
+    var front by keep("Copy.front") { mutableStateOf<Bitmap?>(null) }
+    var out by keep("Copy.out") { mutableStateOf(OutFmt()) }
+    var filt by keep("Copy.filt") { mutableStateOf(Filter.None) }
+    var batch by keep("Copy.batch") { mutableStateOf(prefs.copyBatch) }
+    var layout by keep("Copy.layout") { mutableStateOf(prefs.copyLayout) }
+    var straight by keep("Copy.straight") { mutableStateOf(prefs.bool("copyStraight", false)) }
+    var corr by keep("Copy.corr") { mutableStateOf(Fix()) }
+    var preview by keep("Copy.preview") { mutableStateOf(prefs.bool("copyPreview", false)) }
+    var cropIdx by keep("Copy.cropIdx") { mutableStateOf<Int?>(null) }
+    var queue by keep("Copy.queue") { mutableStateOf<List<CopyItem>>(emptyList()) }
+    var sel by keep("Copy.sel") { mutableIntStateOf(0) }
+    var auto by keep("Copy.auto") { mutableStateOf(prefs.bool("copyAuto", false)) }
+    var keepSize by keep("Copy.keep") { mutableStateOf(prefs.bool("copyKeep", true)) }
+    var count by keep("Copy.count") { mutableIntStateOf(prefs.int("copyCount", 0)) }
+    var last by keep("Copy.last") { mutableStateOf<List<CopyItem>>(emptyList()) }
+    var saveAsk by keep("Copy.saveAsk") { mutableStateOf<Classify.Guess?>(null) }
+    var saveType by keep("Copy.saveType") { mutableStateOf(runCatching { OutType.valueOf(prefs.str("copySaveType", "PDF")) }.getOrDefault(OutType.PDF)) }
+    var check by keep("Copy.check") { mutableStateOf(prefs.bool("copyCheck", false)) }
     val drv = rememberDriver(prefs, route == Route.Driver)
     val splitAsk = remember { SplitAsk() }
     SplitDialog(splitAsk)
@@ -145,13 +147,13 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
      * Marges à compenser pour garder la taille d'origine hors pilote intégré (le service d'impression
      * réduit la feuille à sa zone imprimable). Null si inutile ou déjà corrigé par l'étalonnage.
      */
-    suspend fun margins(): FloatArray? = if (!keep || route == Route.Driver || Calib.state.printOn) null
+    suspend fun margins(): FloatArray? = if (!keepSize || route == Route.Driver || Calib.state.printOn) null
     else runCatching { Gutenprint.margins(ctx, drv.sel) }.getOrElse { floatArrayOf(3.4f, 3f, 3.4f, 5f) }
 
     /** Une feuille déjà mise en page : pilote intégré, IPP direct ou fenêtre Android. */
     suspend fun printSheetRaw(bmp: Bitmap): String = when (route) {
         Route.Driver -> try {
-            driverSheet(ctx, ip, drv, bmp, color, copies, gpDpi, truePage = keep) { msg = it }
+            driverSheet(ctx, ip, drv, bmp, color, copies, gpDpi, truePage = keepSize) { msg = it }
         } catch (e: Exception) {
             printBitmap(ctx, "copie", bmp)
             "Pilote intégré : échec (${e.message}). Fenêtre Android ouverte."
@@ -180,7 +182,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
         val n = withContext(Dispatchers.Default) {
             val doc = android.graphics.pdf.PdfDocument()
             var k = 0
-            CopyLayout.render(items, lay, out.target(), filt, straight, corr, keep) { b0 ->
+            CopyLayout.render(items, lay, out.target(), filt, straight, corr, keepSize) { b0 ->
                 val b = mg?.let { CopyLayout.compensate(b0, it) } ?: b0
                 k++
                 if (k == 1) first = b
@@ -199,7 +201,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
             return if (docs > 1) "$docs documents sur 1 feuille. $r" else r
         }
         val r = if (route == Route.Driver) try {
-            driverFile(ctx, ip, drv, Uri.fromFile(f), "application/pdf", color, copies, gpDpi, truePage = keep) { msg = it }
+            driverFile(ctx, ip, drv, Uri.fromFile(f), "application/pdf", color, copies, gpDpi, truePage = keepSize) { msg = it }
         } catch (e: Exception) {
             androidPrint(ctx, Uri.fromFile(f), "application/pdf")
             "Pilote intégré : échec (${e.message}). Fenêtre Android ouverte."
@@ -340,6 +342,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
 
     ActionScreen(m, bottom = {
         StatusMsg(msg, busy)
+        ErrorActions(msg, busy, onRetry = { scanNow() })
         if ((batch || preview) && queue.isNotEmpty()) {
             BigButton(if (batch) "Imprimer le lot (${queue.size})" else "Imprimer", Icons.Filled.Print, Brand.Print, busy = busy) {
                 scope.launch {
@@ -376,7 +379,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
             Icons.Filled.ContentCopy, Brand.Copy,
         )
 
-        Section("Que copiez-vous ?", Icons.Filled.Layers, accent = Brand.Copy[1]) {
+        Section("Que copiez-vous ?", Icons.Filled.Layers, accent = Brand.Copy[1], trailing = { HelpButton("copy") }) {
             Switcher("Détection automatique", auto, "Vitre numérisée puis analysée : taille et nombre de documents détectés, une image par document.") {
                 auto = it; prefs.setBool("copyAuto", it)
                 if (it) { area = Area.A4; front = null }
@@ -429,23 +432,31 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
                 if (!item.sheet) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { cropIdx = sel.coerceIn(0, queue.size - 1) }) {
                     Text(if (item.page.crop != null) "Modifier la zone et la taille" else "Choisir une zone et sa taille")
                 }
-                if (batch) PageStrip(queue.map { it.page }, sel.coerceIn(0, queue.size - 1)) { sel = it }
+                if (batch) PageStrip(queue.map { it.page }, sel.coerceIn(0, queue.size - 1), onMove = { a, b ->
+                    queue = queue.toMutableList().apply { add(b, removeAt(a)) }; sel = b
+                }) { sel = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                        val before = queue; val bs = sel
                         queue = queue.toMutableList().also { it.removeAt(sel.coerceIn(0, queue.size - 1)) }
                         sel = (sel - 1).coerceAtLeast(0)
+                        undoable(appScope, snack, "Page retirée", onUndo = { queue = before; sel = bs })
                     }) { Text("Retirer") }
-                    OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { queue = emptyList(); sel = 0 }) { Text("Vider") }
+                    OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                        val before = queue; val bs = sel
+                        queue = emptyList(); sel = 0
+                        undoable(appScope, snack, "Lot vidé (${before.size})", onUndo = { queue = before; sel = bs })
+                    }) { Text("Vider") }
                 }
             }
         }
 
-        if (area != Area.Card) Fold("Mise en page et format", Icons.AutoMirrored.Filled.ViewQuilt, sub = layout.label, accent = Brand.Copy[1]) {
+        if (UiPrefs.expert && area != Area.Card) Fold("Mise en page et format", Icons.AutoMirrored.Filled.ViewQuilt, sub = layout.label, accent = Brand.Copy[1]) {
             Switcher(
-                "Taille d'origine (100 %)", keep,
-                if (keep) "Aucune réduction. Les bords à moins de 3 à 5 mm du papier ne s'impriment pas."
+                "Taille d'origine (100 %)", keepSize,
+                if (keepSize) "Aucune réduction. Les bords à moins de 3 à 5 mm du papier ne s'impriment pas."
                 else "Ajustée à la zone imprimable : réduite d'environ 3 %, rien n'est coupé.",
-            ) { keep = it; prefs.setBool("copyKeep", it) }
+            ) { keepSize = it; prefs.setBool("copyKeep", it) }
             Chips(PageLayout.entries, layout, { it.label }) { layout = it; prefs.copyLayout = it }
             Hint(
                 when (layout) {
@@ -458,7 +469,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
             if (out.fmt != Fmt.Original) Hint("Format imposé : une feuille par document, redressé et recadré.")
         }
 
-        Fold("Retouche", Icons.Filled.AutoFixHigh, sub = filt.label + (if (corr.mode != Enhance.Mode.None) " · ${corr.mode.label}" else "") + if (straight) " · redressé" else "", accent = Brand.Copy[1]) {
+        if (UiPrefs.expert) Fold("Retouche", Icons.Filled.AutoFixHigh, sub = filt.label + (if (corr.mode != Enhance.Mode.None) " · ${corr.mode.label}" else "") + if (straight) " · redressé" else "", accent = Brand.Copy[1]) {
             Switcher("Redresser automatiquement", straight, "Document posé de travers remis droit, taille réelle gardée.") {
                 straight = it; prefs.setBool("copyStraight", it)
             }
@@ -482,7 +493,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
             }
         }
 
-        Fold("Numérisation et envoi", Icons.Filled.Print, sub = "$dpi dpi · ${route.label}", accent = Brand.Copy[1]) {
+        if (UiPrefs.expert) Fold("Numérisation et envoi", Icons.Filled.Print, sub = "$dpi dpi · ${route.label}", accent = Brand.Copy[1]) {
             Label("Résolution du scan")
             Segmented(listOf(150, 300, 600), dpi, { "$it dpi" }) { dpi = it }
             Label("Imprimer avec")

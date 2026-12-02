@@ -259,13 +259,22 @@ object Gutenprint {
         job: Job = Job(),
         /** Correction d'étalonnage des fichiers ; false pour copies (déjà corrigées) et mire. */
         colorFix: Boolean = false,
+        /** Usage du profil couleur (ColorProfiles.FILE…) ; null = Initial (mire, entretien). */
+        profile: String? = if (colorFix) ColorProfiles.FILE else null,
+        /** Profil imposé (essais du profil) ; prioritaire sur [profile]. */
+        forced: ColorProfile? = null,
         onStep: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         init(ctx)
-        val fix = if (colorFix) Calib.fileFix else null
-        val t = tune(ctx)
+        // Profil couleur des fichiers (Initial = comportement d'origine).
+        val prof = forced ?: profile?.let { use ->
+            ColorProfiles.resolve(ctx, use, sel["MediaType"]) { Pages(ctx, uri, mime).use { ColorProfiles.classify(it.thumb(0)) } }
+        } ?: ColorProfiles.initial
+        val fix = if (colorFix && prof.calib) Calib.fileFix else null
+        val plut = prof.pix()
+        val t = prof.on(tune(ctx))
         val dpi = if (t.dpi > 0) t.dpi else dpi
-        val k = kv(sel, borderless, t)
+        val k = kv(sel, borderless, t).let { if (prof.mode.isNotEmpty()) it + "ColorCorrection=${prof.mode}" else it }
         val a = nArea(k)    // largeur, hauteur page, gauche, droite, bas, haut (points)
         val wPt = a[3] - a[2]; val hPt = a[4] - a[5]
         if (wPt <= 0 || hPt <= 0) throw IOException("format refusé par le pilote")
@@ -340,6 +349,7 @@ object Gutenprint {
                                 for (y in 0 until h) {
                                     page.getPixels(row, 0, w, 0, y, w, 1)
                                     if (fix != null) Calib.fixRow(row, fix)
+                                    if (plut != null) ColorProfiles.fixRow(row, plut)
                                     for (c in row) {
                                         val r = c shr 16 and 0xFF; val gg = c shr 8 and 0xFF; val b = c and 0xFF
                                         if (kotlin.math.abs(r - gg) > 28 || kotlin.math.abs(gg - b) > 28) chroma++
@@ -418,6 +428,14 @@ object Gutenprint {
             val dst = RectF(r.centerX() - dw / 2, r.centerY() - dh / 2, r.centerX() + dw / 2, r.centerY() + dh / 2)
             c.save(); c.clipRect(r); c.drawBitmap(b, null, dst, Paint(Paint.FILTER_BITMAP_FLAG)); c.restore()
             if (b !== image) b.recycle()
+        }
+
+        /** Miniature d'une page (détection du contenu). */
+        fun thumb(i: Int): Bitmap {
+            val b = Bitmap.createBitmap(300, 424, Bitmap.Config.ARGB_8888)
+            b.eraseColor(Color.WHITE)
+            drawInto(i, Canvas(b), RectF(0f, 0f, 300f, 424f), false)
+            return b
         }
 
         override fun close() { pdf?.close(); pfd?.close() }

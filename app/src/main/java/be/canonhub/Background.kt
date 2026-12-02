@@ -54,6 +54,12 @@ object Notif {
         NotificationManagerCompat.from(ctx).notify(id, b.build())
     }
 
+    /** Rouvre l'appli sur l'écran courant. */
+    fun resume(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 99, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     fun openApp(ctx: Context, screen: Screen, code: Int): PendingIntent = PendingIntent.getActivity(
         ctx, 100 + code,
         Intent(ctx, MainActivity::class.java).putExtra("screen", screen.name)
@@ -222,7 +228,7 @@ class ScanService : android.app.Service() {
             .setContentTitle("Traitement en cours")
             .setContentText("Vous pouvez verrouiller l'écran ou changer d'appli.")
             .setOngoing(true)
-            .setContentIntent(Notif.openApp(this, Screen.Scan, 9))
+            .setContentIntent(Notif.resume(this))
             .build()
         runCatching {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -258,6 +264,24 @@ class ScanService : android.app.Service() {
         private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
         fun active() = users.get() > 0
+
+        /** Met à jour la notification du service avec l'étape en cours. */
+        @android.annotation.SuppressLint("MissingPermission")
+        fun progress(ctx: Context, title: String, text: String) {
+            if (!active()) return
+            runCatching {
+                val f = Steps.frac(text)
+                val n = NotificationCompat.Builder(ctx, CH)
+                    .setSmallIcon(android.R.drawable.ic_menu_upload)
+                    .setContentTitle(title)
+                    .setContentText(text.ifBlank { "Traitement en cours…" })
+                    .setOngoing(true).setOnlyAlertOnce(true)
+                    .setProgress(100, ((f ?: 0f) * 100).toInt(), f == null)
+                    .setContentIntent(Notif.resume(ctx))
+                    .build()
+                NotificationManagerCompat.from(ctx).notify(ID, n)
+            }
+        }
 
         /** Démarre (ou partage) le service. Compté : chaque hold() exige un release(). */
         fun hold(ctx: Context) {

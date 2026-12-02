@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package be.canonhub
 
 import android.content.ContentUris
@@ -8,6 +10,14 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.automirrored.filled.MergeType
 
 /** Fichiers créés par l'appli (Téléchargements/Canon et Images/Canon). */
 data class Saved(val uri: Uri, val name: String, val mime: String, val size: Long, val date: Long)
@@ -102,8 +113,12 @@ fun HistoryScreen(m: Modifier) {
     var reload by remember { mutableIntStateOf(0) }
     var files by remember { mutableStateOf<List<Saved>?>(null) }
     var renaming by remember { mutableStateOf<Saved?>(null) }
-    var deleting by remember { mutableStateOf<Saved?>(null) }
+    val snack = LocalSnack.current
+    val appScope = LocalAppScope.current
     var query by remember { mutableStateOf("") }
+    // Sélection multiple (appui long) : partager, fusionner, supprimer.
+    var picked by remember { mutableStateOf(setOf<Uri>()) }
+    var merging by remember { mutableStateOf(false) }
     LaunchedEffect(reload) { files = withContext(Dispatchers.IO) { SavedFiles.list(ctx) } }
 
     val all = files
@@ -111,11 +126,52 @@ fun HistoryScreen(m: Modifier) {
     val list = if (q.isEmpty()) all else all?.filter { f ->
         f.name.contains(q, true) || OcrIndex.get(ctx, f.uri).contains(q, true)
     }
+    val sel = all.orEmpty().filter { it.uri in picked }
+    fun toggle(f: Saved) { picked = if (f.uri in picked) picked - f.uri else picked + f.uri }
+
     if (all != null && all.isEmpty()) {
         EmptyState(m, Icons.Filled.FolderOpen, "Aucun document", "Les scans et copies enregistrés apparaîtront ici.")
-    } else {
+    } else Column(m.fillMaxSize()) {
+        if (picked.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { picked = emptySet() }) { Icon(Icons.Filled.Close, "Annuler la sélection") }
+            Text("${sel.size} sélectionné(s)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = {
+                val mimes = sel.map { it.mime }.distinct()
+                Output.shareAll(ctx, sel.map { it.uri }, if (mimes.size == 1) mimes[0] else "*/*")
+            }) { Icon(Icons.Filled.Share, "Partager la sélection") }
+            IconButton(enabled = sel.isNotEmpty() && !merging, onClick = {
+                merging = true
+                appScope.launch {
+                    val r = try {
+                        withContext(Dispatchers.IO) {
+                            Output.save(ctx, OutType.PDF, null, "Fusion-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.FRANCE).format(java.util.Date())) { o ->
+                                mergePdf(ctx, sel, o)
+                            }
+                        }
+                        picked = emptySet(); reload++
+                        "PDF fusionné : ${sel.size} document(s)."
+                    } catch (e: Exception) { "Fusion impossible : ${e.message}" }
+                    merging = false
+                    snack.showSnackbar(r)
+                }
+            }) {
+                if (merging) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Icon(Icons.AutoMirrored.Filled.MergeType, "Fusionner en un PDF")
+            }
+            IconButton(onClick = {
+                val gone = sel
+                files = files?.filter { it !in gone }
+                picked = emptySet()
+                undoable(appScope, snack, "${gone.size} document(s) supprimé(s)", onUndo = { reload++ }) {
+                    gone.forEach { f -> SavedFiles.delete(ctx, f); OcrIndex.remove(ctx, f.uri) }
+                }
+            }) { Icon(Icons.Filled.Delete, "Supprimer la sélection") }
+        }
         LazyColumn(
-            m.fillMaxSize(),
+            Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -126,13 +182,24 @@ fun HistoryScreen(m: Modifier) {
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                 )
             }
+            if (all == null) item { SkeletonRows(6) }
             if (list != null && list.isEmpty()) item {
                 Text("Aucun résultat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (all != null && all.size > 1 && picked.isEmpty()) item { Hint("Appui long : sélectionner plusieurs documents (partager, fusionner, supprimer).") }
             items(list ?: emptyList(), key = { it.uri.toString() }) { f ->
-                ElevatedCard(onClick = { SavedFiles.open(ctx, f) }, modifier = Modifier.fillMaxWidth()) {
+                val on = f.uri in picked
+                ElevatedCard(
+                    Modifier.fillMaxWidth().clip(CardDefaults.elevatedShape).combinedClickable(
+                        onClick = { if (picked.isNotEmpty()) toggle(f) else SavedFiles.open(ctx, f) },
+                        onLongClick = { toggle(f) },
+                        onLongClickLabel = "Sélectionner",
+                    ),
+                    colors = if (on) CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.elevatedCardColors(),
+                ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
+                        if (picked.isNotEmpty()) Checkbox(on, { toggle(f) })
+                        else Icon(
                             if (f.mime == "application/pdf") Icons.Filled.PictureAsPdf else Icons.Filled.Image, null,
                             tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp),
                         )
@@ -143,9 +210,17 @@ fun HistoryScreen(m: Modifier) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { share(ctx, f.uri, f.mime) }) { Icon(Icons.Filled.Share, "Partager") }
-                        IconButton(onClick = { renaming = f }) { Icon(Icons.Filled.Edit, "Renommer") }
-                        IconButton(onClick = { deleting = f }) { Icon(Icons.Filled.Delete, "Supprimer") }
+                        if (picked.isEmpty()) {
+                            IconButton(onClick = { share(ctx, f.uri, f.mime) }) { Icon(Icons.Filled.Share, "Partager ${f.name}") }
+                            IconButton(onClick = { renaming = f }) { Icon(Icons.Filled.Edit, "Renommer ${f.name}") }
+                            IconButton(onClick = {
+                                // Masqué tout de suite ; supprimé si « Annuler » n'est pas touché.
+                                files = files?.filter { it != f }
+                                undoable(appScope, snack, "« ${f.name} » supprimé", onUndo = { reload++ }) {
+                                    SavedFiles.delete(ctx, f); OcrIndex.remove(ctx, f.uri)
+                                }
+                            }) { Icon(Icons.Filled.Delete, "Supprimer ${f.name}") }
+                        }
                     }
                 }
             }
@@ -162,17 +237,6 @@ fun HistoryScreen(m: Modifier) {
                 TextButton(onClick = { SavedFiles.rename(ctx, f, name.trim()); renaming = null; reload++ }) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { renaming = null }) { Text("Annuler") } },
-        )
-    }
-    deleting?.let { f ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Supprimer ?") },
-            text = { Text(f.name) },
-            confirmButton = {
-                TextButton(onClick = { SavedFiles.delete(ctx, f); OcrIndex.remove(ctx, f.uri); deleting = null; reload++ }) { Text("Supprimer") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Annuler") } },
         )
     }
 }

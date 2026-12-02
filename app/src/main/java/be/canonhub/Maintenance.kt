@@ -139,7 +139,7 @@ object Bjnp {
             s.send(DatagramPacket(msg, msg.size, InetAddress.getByName(ip), PORT))
             val buf = ByteArray(2048)
             val p = DatagramPacket(buf, buf.size)
-            try { s.receive(p) } catch (e: SocketTimeoutException) { throw IOException("pas de réponse UDP 8611") }
+            try { s.receive(p) } catch (e: SocketTimeoutException) { throw IOException("pas de réponse UDP 8611 : imprimante éteinte ou hors Wi-Fi ?") }
             buf.copyOf(p.length)
         }
 
@@ -195,7 +195,13 @@ object Bjnp {
     }
 
     /** Comme Pixma.Link : numéros de message dès 0, connexion TCP en 3 essais, accusé de réception vérifié. */
-    fun send(ip: String, parts: Iterable<ByteArray>, title: String = "Maintenance", timeout: Int = 8000) {
+    private val sendLock = Any()
+
+    /** Un seul travail à la fois (impression, entretien) : sessions BJNP sérialisées. */
+    fun send(ip: String, parts: Iterable<ByteArray>, title: String = "Maintenance", timeout: Int = 8000) =
+        synchronized(sendLock) { sendNow(ip, parts, title, timeout) }
+
+    private fun sendNow(ip: String, parts: Iterable<ByteArray>, title: String, timeout: Int) {
         var seq = 0
         val details = ByteArray(8) + field("android", 64) + field("canonhub", 64) + field(title, 256)
         val r = udp(ip, JOB_DETAILS, seq, 0, details)

@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Mail
@@ -50,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -120,14 +123,14 @@ fun Stat(value: Int, label: String, color: Color, modifier: Modifier) {
 }
 
 @Composable
-fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> Unit, go: (Screen) -> Unit) {
+fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> Unit, go: (Screen) -> Unit, push: (Screen) -> Unit) {
     val profiles = remember { prefs.profiles }
-    var refresh by remember { mutableIntStateOf(0) }
-    val status by produceState<HomeStatus?>(null, ip, refresh) {
-        value = null
-        value = if (ip.isBlank()) null else homeStatus(ip)
-    }
+    val live = LocalPrinter.current
+    val status = live.status
     val clog = prefs.clogReminder && (daysSince(prefs.lastPrint) ?: 0L) >= prefs.clogDays
+    var more by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var tiles by remember { mutableStateOf(HomeLayout.visible(prefs)) }
 
     Column(
         m.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -145,7 +148,8 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
             },
             Icons.Filled.Print, Brand.Home,
             trailing = {
-                if (ip.isNotBlank()) IconButton(onClick = { refresh++ }) { Icon(Icons.Filled.Refresh, "Actualiser", tint = Color.White) }
+                IconButton(onClick = { push(Screen.Search) }) { Icon(Icons.Filled.Search, "Rechercher", tint = Color.White) }
+                if (ip.isNotBlank()) IconButton(onClick = { live.refresh() }) { Icon(Icons.Filled.Refresh, "Actualiser l'état", tint = Color.White) }
             },
         ) {
             if (ip.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +173,7 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
                 }
             }
             if (clog) Row(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x33FFB300)).clickable { go(Screen.Maintenance) }
+                Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x33FFB300)).clickable { push(Screen.Maintenance) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -181,11 +185,10 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
         }
 
         if (ip.isBlank() || st?.online == false) Section(if (ip.isBlank()) "Connexion" else "Imprimante introuvable", Icons.Filled.Settings) {
-            if (ip.isBlank()) FirstRun(setIp) { go(Screen.Settings) } else FindPrinter(ip, setIp)
+            if (ip.isBlank()) FirstRun(setIp) { push(Screen.Settings) } else FindPrinter(ip, setIp)
         }
 
         // ----- Actions principales -----
-        Label("Actions rapides")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val tm = Modifier.weight(1f).aspectRatio(0.82f)
             ActionTile("Imprimer", "PDF, photos", Icons.Filled.Print, Brand.Print, tm) { go(Screen.Print) }
@@ -193,41 +196,50 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
             ActionTile("Numériser", "PDF, JPEG, OCR", Icons.Filled.DocumentScanner, Brand.Scan, tm) { go(Screen.Scan) }
         }
 
-        // ----- Outils -----
-        Label("Outils")
-        val tools = listOf(
-            listOf(
-                Triple("Entretien", if (clog) "Buses conseillé" else "Nettoyage, buses", Icons.Filled.Build) to (Brand.Care to Screen.Maintenance),
-                Triple("Encre", "Niveaux, état", Icons.Filled.WaterDrop) to (Brand.Ink to Screen.Ink),
-                Triple("File", "Tâches", Icons.Filled.HourglassEmpty) to (Brand.Queue to Screen.Queue),
-            ),
-            listOf(
-                Triple("Documents", "Scans enregistrés", Icons.Filled.Folder) to (Brand.Docs to Screen.History),
-                Triple("Infos", "Modèle, compteurs", Icons.Filled.Info) to (Brand.Info to Screen.Info),
-                Triple("Réglages", "Imprimantes", Icons.Filled.Settings) to (Brand.Settings to Screen.Settings),
-            ),
-        )
-        tools.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (t, cs) ->
-                    val (label, sub, icon) = t
-                    val (colors, target) = cs
-                    val off = target == Screen.Ink && st?.let { !it.ipp } == true
-                    ToolTile(label, sub, icon, colors, off, Modifier.weight(1f), badge = target == Screen.Maintenance && clog) { go(target) }
+        // ----- Réimprimer, préréglages -----
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val presets = remember { PrintPresets.saved(prefs) }
+        val lastName = remember { if (LastFile.file(ctx) != null) LastFile.name(ctx) else "" }
+        if (lastName.isNotBlank() || presets.isNotEmpty()) {
+            Label("Raccourcis")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (lastName.isNotBlank()) androidx.compose.material3.AssistChip(
+                    onClick = {
+                        ctx.startActivity(
+                            android.content.Intent(ctx, MainActivity::class.java).putExtra("reprint", true)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                    },
+                    label = { Text("Réimprimer ${lastName.take(22)}", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)) },
+                )
+                presets.forEach { p ->
+                    androidx.compose.material3.AssistChip(
+                        onClick = { PendingPrint.preset = p; go(Screen.Print) },
+                        label = { Text(p.name, maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Filled.Print, null, Modifier.size(18.dp)) },
+                    )
                 }
             }
         }
 
-        // ----- Créations -----
-        Label("Créations")
-        ToolTile("Calendrier photo", "Mural, bureau, annuel, cartes, poche", Icons.Filled.CalendarMonth, Brand.Calendar, false,
-            Modifier.fillMaxWidth()) { go(Screen.Calendar) }
-        ToolTile("Cartes, affiches et plus", "Cartes postales, vœux, faire-part, collages, visite", Icons.Filled.Palette, Brand.Studio, false,
-            Modifier.fillMaxWidth()) { go(Screen.Studio) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile("Papeterie", "Ligné, carreaux, partitions", Icons.Filled.ViewModule, Brand.Docs, false, Modifier.weight(1f)) { go(Screen.Stationery) }
-            ToolTile("Courrier", "Enveloppes, étiquettes", Icons.Filled.Mail, Brand.Docs, false, Modifier.weight(1f)) { go(Screen.Mail) }
-            ToolTile("Remplir PDF", "Texte, signature", Icons.Filled.EditNote, Brand.Docs, false, Modifier.weight(1f)) { go(Screen.PdfFill) }
+        // ----- Mes outils (personnalisables) -----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Label("Mes outils") }
+            TextButton(onClick = { editing = true }) { Text("Personnaliser") }
+        }
+        (tiles.map<HomeTile, HomeTile?> { it } + null).chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { t ->
+                    if (t == null) ToolTile("Plus", "Autres outils", Icons.Filled.MoreHoriz, Brand.Settings, false, Modifier.weight(1f)) { more = true }
+                    else {
+                        val off = t == HomeTile.Ink && st?.let { !it.ipp } == true
+                        val badge = t == HomeTile.Maintenance && clog
+                        ToolTile(t.label, if (badge) "Buses conseillé" else t.sub, t.icon, t.colors, off, Modifier.weight(1f), badge = badge) { push(t.screen) }
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
 
         // ----- Activité -----
@@ -239,7 +251,7 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Label("Activité depuis l'installation") }
-                    TextButton(onClick = { go(Screen.Stats) }) {
+                    TextButton(onClick = { push(Screen.Stats) }) {
                         Icon(Icons.Filled.BarChart, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Statistiques")
                     }
                 }
@@ -251,5 +263,25 @@ fun HomeScreen(m: Modifier, prefs: PrinterPrefs, ip: String, setIp: (String) -> 
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+
+    if (editing) HomeEditor(prefs) { tiles = it; editing = false }
+    // « Plus » : outils masqués de l'accueil.
+    if (more) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { more = false }) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            HomeTile.entries.filter { it !in tiles }.forEach { t ->
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(t.label) },
+                    supportingContent = { Text(t.sub) },
+                    leadingContent = { Icon(t.icon, null, tint = t.colors[0]) },
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { more = false; push(t.screen) },
+                )
+            }
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Personnaliser l'accueil") },
+                leadingContent = { Icon(Icons.Filled.Settings, null) },
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { more = false; editing = true },
+            )
+        }
     }
 }

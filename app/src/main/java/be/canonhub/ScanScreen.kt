@@ -2,6 +2,14 @@
 
 package be.canonhub
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -135,46 +143,46 @@ fun FilterChips(value: Filter, onChange: (Filter) -> Unit) {
 @Composable
 fun ScanScreen(m: Modifier, ip: String) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = keepScope("Scan")
     val prefs0 = remember { PrinterPrefs(ctx) }
-    var area by remember { mutableStateOf(Area.A4) }
-    var dpi by remember { mutableIntStateOf(300) }
-    var color by remember { mutableStateOf(true) }
-    var crop by remember { mutableStateOf(false) }
-    var straight by remember { mutableStateOf(prefs0.bool("scanStraight", false)) }
-    var multi by remember { mutableStateOf(prefs0.bool("scanMulti", false)) }
-    var count by remember { mutableIntStateOf(prefs0.int("scanCount", 0)) }
-    var check by remember { mutableStateOf(prefs0.bool("scanCheck", false)) }
-    var skipBlank by remember { mutableStateOf(prefs0.bool("scanSkipBlank", false)) }
-    var book by remember { mutableStateOf(prefs0.bool("scanBook", false)) }
-    var bookCurve by remember { mutableStateOf(prefs0.bool("scanBookCurve", true)) }
-    var separate by remember { mutableStateOf(false) }
-    var type by remember { mutableStateOf(runCatching { OutType.valueOf(prefs0.str("scanType", "PDF")) }.getOrDefault(OutType.PDF)) }
-    var quality by remember { mutableIntStateOf(prefs0.int("scanQ", 85)) }
-    var nameTpl by remember { mutableStateOf(prefs0.str("scanName", Output.DEFAULT_NAME)) }
-    var protect by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-    var estimate by remember { mutableStateOf<String?>(null) }
-    var preset by remember { mutableStateOf<Preset?>(null) }
-    var filt by remember { mutableStateOf(Filter.None) }
-    var fix by remember { mutableStateOf(Fix()) }
-    var bright by remember { mutableFloatStateOf(0f) }
-    var contrast by remember { mutableFloatStateOf(1f) }
-    var busy by remember { mutableStateOf(false) }
+    var area by keep("Scan.area") { mutableStateOf(Area.A4) }
+    var dpi by keep("Scan.dpi") { mutableIntStateOf(300) }
+    var color by keep("Scan.color") { mutableStateOf(true) }
+    var crop by keep("Scan.crop") { mutableStateOf(false) }
+    var straight by keep("Scan.straight") { mutableStateOf(prefs0.bool("scanStraight", false)) }
+    var multi by keep("Scan.multi") { mutableStateOf(prefs0.bool("scanMulti", false)) }
+    var count by keep("Scan.count") { mutableIntStateOf(prefs0.int("scanCount", 0)) }
+    var check by keep("Scan.check") { mutableStateOf(prefs0.bool("scanCheck", false)) }
+    var skipBlank by keep("Scan.skipBlank") { mutableStateOf(prefs0.bool("scanSkipBlank", false)) }
+    var book by keep("Scan.book") { mutableStateOf(prefs0.bool("scanBook", false)) }
+    var bookCurve by keep("Scan.bookCurve") { mutableStateOf(prefs0.bool("scanBookCurve", true)) }
+    var separate by keep("Scan.separate") { mutableStateOf(false) }
+    var type by keep("Scan.type") { mutableStateOf(runCatching { OutType.valueOf(prefs0.str("scanType", "PDF")) }.getOrDefault(OutType.PDF)) }
+    var quality by keep("Scan.quality") { mutableIntStateOf(prefs0.int("scanQ", 85)) }
+    var nameTpl by keep("Scan.nameTpl") { mutableStateOf(prefs0.str("scanName", Output.DEFAULT_NAME)) }
+    var protect by keep("Scan.protect") { mutableStateOf(false) }
+    var password by keep("Scan.password") { mutableStateOf("") }
+    var estimate by keep("Scan.estimate") { mutableStateOf<String?>(null) }
+    var preset by keep("Scan.preset") { mutableStateOf<Preset?>(null) }
+    var filt by keep("Scan.filt") { mutableStateOf(Filter.None) }
+    var fix by keep("Scan.fix") { mutableStateOf(Fix()) }
+    var bright by keep("Scan.bright") { mutableFloatStateOf(0f) }
+    var contrast by keep("Scan.contrast") { mutableFloatStateOf(1f) }
+    var busy by keep("Scan.busy") { mutableStateOf(false) }
     KeepAwake(busy)
-    var msg by remember { mutableStateOf("") }
-    var pages by remember { mutableStateOf<List<Page>>(emptyList()) }
-    var sel by remember { mutableIntStateOf(0) }
-    var preview by remember { mutableStateOf<Bitmap?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var ocrPdf by remember { mutableStateOf(false) }
-    var ocrText by remember { mutableStateOf<String?>(null) }
-    var out by remember { mutableStateOf(OutFmt()) }
-    var detected by remember { mutableStateOf<String?>(null) }
-    var askInterleave by remember { mutableStateOf(false) }
-    var plan by remember { mutableStateOf<SavePlan?>(null) }
-    var cropIdx by remember { mutableStateOf<Int?>(null) }
+    var msg by keep("Scan.msg") { mutableStateOf("") }
+    var pages by keep("Scan.pages") { mutableStateOf<List<Page>>(emptyList()) }
+    var sel by keep("Scan.sel") { mutableIntStateOf(0) }
+    var preview by keep("Scan.preview") { mutableStateOf<Bitmap?>(null) }
+    var progress by keep("Scan.progress") { mutableFloatStateOf(0f) }
+    var job by keep("Scan.job") { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var ocrPdf by keep("Scan.ocrPdf") { mutableStateOf(false) }
+    var ocrText by keep("Scan.ocrText") { mutableStateOf<String?>(null) }
+    var out by keep("Scan.out") { mutableStateOf(OutFmt()) }
+    var detected by keep("Scan.detected") { mutableStateOf<String?>(null) }
+    var askInterleave by keep("Scan.askInterleave") { mutableStateOf(false) }
+    var plan by keep("Scan.plan") { mutableStateOf<SavePlan?>(null) }
+    var cropIdx by keep("Scan.cropIdx") { mutableStateOf<Int?>(null) }
     val target = out.target()
     val cur = pages.getOrNull(sel.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
 
@@ -288,6 +296,7 @@ fun ScanScreen(m: Modifier, ip: String) {
     }
 
     val snack = LocalSnack.current
+    val appScope = LocalAppScope.current
     val splitAsk = remember { SplitAsk() }
     SplitDialog(splitAsk)
     fun work(label: String, block: suspend () -> String) {
@@ -300,8 +309,13 @@ fun ScanScreen(m: Modifier, ip: String) {
             } catch (e: Exception) {
                 "Échec : ${e.message}"
             }
+            Results.put("Scan", r)
             busy = false; job = null; msg = ""
-            if (r.isNotEmpty()) scope.launch { snack.showSnackbar(r) }
+            if (r.isNotEmpty()) scope.launch {
+                // Échec : accès direct au diagnostic.
+                val act = snack.showSnackbar(r, if (isFailure(r)) "Diagnostic" else null)
+                if (act == androidx.compose.material3.SnackbarResult.ActionPerformed) Nav.go(Screen.Diag)
+            }
         }
     }
 
@@ -386,34 +400,30 @@ fun ScanScreen(m: Modifier, ip: String) {
         else plan = SavePlan(Classify.Guess(DocType.Other, null, null))
     }
 
-    Column(m.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Hero(
-            "Numériser",
-            if (pages.isEmpty()) "${area.label} · $dpi dpi · ${if (color) "Couleur" else "Gris"}" else "${pages.size} page(s) prête(s)",
-            Icons.Filled.DocumentScanner, Brand.Scan,
-        )
-        Section("Numérisation", Icons.Filled.DocumentScanner, accent = Brand.Scan[0]) {
-            Text("Réglage rapide", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Preset.entries.forEach { pr ->
-                    FilterChip(selected = preset == pr, onClick = { applyPreset(pr) }, label = { Text(pr.label) })
+    // Bouton principal et enregistrement fixés en bas.
+    ActionScreen(m, bottom = {
+        if (busy) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (progress > 0f) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f))
+                    Text(" ${(progress * 100).toInt()} %")
+                } else {
+                    LinearProgressIndicator(Modifier.weight(1f))
                 }
+                androidx.compose.material3.TextButton(onClick = { job?.cancel() }) { Text("Annuler") }
             }
-            ScanOptions(area, { area = it; preset = null }, dpi, { dpi = it; preset = null }, color, { color = it; preset = null })
-            Switcher("Détecter plusieurs documents", multi, "Photos, cartes, tickets espacés d'au moins 5 mm : un fichier chacun, redressé.") {
-                multi = it; prefs0.setBool("scanMulti", it)
-                if (it) { book = false; prefs0.setBool("scanBook", false) }
-            }
-            if (multi) DocCount(count, check, { check = it; prefs0.setBool("scanCheck", it) }) { count = it; prefs0.setInt("scanCount", it) }
-            Switcher("Ignorer les pages blanches", skipBlank, "Une page vide n'est pas ajoutée.") {
-                skipBlank = it; prefs0.setBool("scanSkipBlank", it)
-            }
-            Switcher("Livre ouvert (double page)", book, "Deux pages séparées au pli ; ombre du pli et doigts dans les marges effacés.") {
-                book = it; prefs0.setBool("scanBook", it)
-                if (it) { multi = false; prefs0.setBool("scanMulti", false) }
-            }
-            if (book) Switcher("Atténuer la courbure", bookCurve, "Expérimental : élargit le texte tassé près du pli.") {
-                bookCurve = it; prefs0.setBool("scanBookCurve", it)
+        }
+        if (busy) StepChips(msg)
+        if (busy && msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
+        // Accès direct à l'enregistrement (sans descendre jusqu'aux réglages).
+        if (pages.isNotEmpty() && !busy) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(modifier = Modifier.weight(1f), onClick = { askSave() }) {
+                    Icon(Icons.Filled.Save, null); Text("  Enregistrer (${type.label})")
+                }
+                OutlinedButton(modifier = Modifier.weight(1f), onClick = {
+                    work("Préparation…") { Output.shareAll(ctx, saveAll(), type.mime); "" }
+                }) { Text("Partager") }
             }
         }
         BigButton(
@@ -458,29 +468,36 @@ fun ScanScreen(m: Modifier, ip: String) {
                 "${pages.size} page(s) numérisée(s)."
             }
         }
-        // Accès direct à l'enregistrement (sans descendre jusqu'aux réglages).
-        if (pages.isNotEmpty() && !busy) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(modifier = Modifier.weight(1f), onClick = { askSave() }) {
-                    Icon(Icons.Filled.Save, null); Text("  Enregistrer (${type.label})")
+    }) {
+        Hero(
+            "Numériser",
+            if (pages.isEmpty()) "${area.label} · $dpi dpi · ${if (color) "Couleur" else "Gris"}" else "${pages.size} page(s) prête(s)",
+            Icons.Filled.DocumentScanner, Brand.Scan,
+        )
+        Section("Numérisation", Icons.Filled.DocumentScanner, accent = Brand.Scan[0], trailing = { HelpButton("scan") }) {
+            Text("Réglage rapide", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Preset.entries.forEach { pr ->
+                    FilterChip(selected = preset == pr, onClick = { applyPreset(pr) }, label = { Text(pr.label) })
                 }
-                OutlinedButton(modifier = Modifier.weight(1f), onClick = {
-                    work("Préparation…") { Output.shareAll(ctx, saveAll(), type.mime); "" }
-                }) { Text("Partager") }
+            }
+            ScanOptions(area, { area = it; preset = null }, dpi, { dpi = it; preset = null }, color, { color = it; preset = null })
+            Switcher("Détecter plusieurs documents", multi, "Photos, cartes, tickets espacés d'au moins 5 mm : un fichier chacun, redressé.") {
+                multi = it; prefs0.setBool("scanMulti", it)
+                if (it) { book = false; prefs0.setBool("scanBook", false) }
+            }
+            if (multi) DocCount(count, check, { check = it; prefs0.setBool("scanCheck", it) }) { count = it; prefs0.setInt("scanCount", it) }
+            Switcher("Ignorer les pages blanches", skipBlank, "Une page vide n'est pas ajoutée.") {
+                skipBlank = it; prefs0.setBool("scanSkipBlank", it)
+            }
+            Switcher("Livre ouvert (double page)", book, "Deux pages séparées au pli ; ombre du pli et doigts dans les marges effacés.") {
+                book = it; prefs0.setBool("scanBook", it)
+                if (it) { multi = false; prefs0.setBool("scanMulti", false) }
+            }
+            if (book) Switcher("Atténuer la courbure", bookCurve, "Expérimental : élargit le texte tassé près du pli.") {
+                bookCurve = it; prefs0.setBool("scanBookCurve", it)
             }
         }
-        if (busy) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                if (progress > 0f) {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f))
-                    Text(" ${(progress * 100).toInt()} %")
-                } else {
-                    LinearProgressIndicator(Modifier.weight(1f))
-                }
-                androidx.compose.material3.TextButton(onClick = { job?.cancel() }) { Text("Annuler") }
-            }
-        }
-        if (busy && msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
         if (pages.isEmpty() && !busy) {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 24.dp),
@@ -510,7 +527,9 @@ fun ScanScreen(m: Modifier, ip: String) {
                 ) { Image(it.asImageBitmap(), "Aperçu", Modifier.fillMaxWidth()) }
             }
             Section("Pages", sub = "Page ${sel + 1} sur ${pages.size} · touchez une vignette") {
-                PageStrip(pages, sel) { sel = it }
+                PageStrip(pages, sel, onMove = { a, b ->
+                    pages = pages.toMutableList().apply { add(b, removeAt(a)) }; sel = b
+                }) { sel = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     IconButton(enabled = !busy && sel > 0, onClick = { move(-1) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Déplacer vers la gauche")
@@ -525,11 +544,17 @@ fun ScanScreen(m: Modifier, ip: String) {
                         Icon(Icons.Filled.Crop, "Choisir la zone", tint = if (cur?.crop != null) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
                     }
                     IconButton(enabled = !busy, onClick = {
+                        val before = pages; val bs = sel
                         pages = pages.toMutableList().also { l -> l.removeAt(sel) }
                         sel = sel.coerceAtMost((pages.size - 1).coerceAtLeast(0))
+                        undoable(appScope, snack, "Page ${bs + 1} supprimée", onUndo = { pages = before; sel = bs })
                     }) { Icon(Icons.Filled.Delete, "Supprimer la page") }
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    androidx.compose.material3.TextButton(enabled = !busy, onClick = { pages = emptyList(); sel = 0; msg = ""; separate = false }) { Text("Tout effacer") }
+                    androidx.compose.material3.TextButton(enabled = !busy, onClick = {
+                        val before = pages; val bs = sel; val sep = separate
+                        pages = emptyList(); sel = 0; msg = ""; separate = false
+                        undoable(appScope, snack, "${before.size} page(s) effacée(s)", onUndo = { pages = before; sel = bs; separate = sep })
+                    }) { Text("Tout effacer") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
@@ -550,7 +575,7 @@ fun ScanScreen(m: Modifier, ip: String) {
                     ) { Text("Intercaler R/V") }
                 }
             }
-            Section("Retouche", sub = "S'applique à toutes les pages") {
+            if (UiPrefs.expert) Section("Retouche", sub = "S'applique à toutes les pages") {
                 Toggle("Redresser automatiquement", straight) { straight = it; prefs0.setBool("scanStraight", it) }
                 Toggle("Recadrer les marges", crop) { crop = it }
                 FixPicker(fix) { fix = it }
@@ -575,7 +600,7 @@ fun ScanScreen(m: Modifier, ip: String) {
                 }
                 if (type == OutType.PDF) {
                     Toggle("Texte cherchable (OCR)", ocrPdf) { ocrPdf = it }
-                    Toggle("Protéger par mot de passe", protect) { protect = it }
+                    if (UiPrefs.expert) Toggle("Protéger par mot de passe", protect) { protect = it }
                     if (protect) androidx.compose.material3.OutlinedTextField(
                         password, { password = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Mot de passe d'ouverture") },
@@ -583,7 +608,7 @@ fun ScanScreen(m: Modifier, ip: String) {
                     )
                 }
                 if (type.multi && pages.size > 1) Toggle("Un fichier par page", separate) { separate = it }
-                androidx.compose.material3.OutlinedTextField(
+                if (UiPrefs.expert) androidx.compose.material3.OutlinedTextField(
                     nameTpl, { nameTpl = it; prefs0.setStr("scanName", it) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     label = { Text("Nom du fichier") }, supportingText = { Text("Variables : {date} {heure}") },
                 )
@@ -703,7 +728,10 @@ fun interleave(l: List<Page>, reverse: Boolean): List<Page> {
 
 /** Vignettes des pages numérisées ; la page choisie est encadrée. */
 @Composable
-fun PageStrip(pages: List<Page>, sel: Int, onSelect: (Int) -> Unit) {
+fun PageStrip(pages: List<Page>, sel: Int, onMove: ((Int, Int) -> Unit)? = null, onSelect: (Int) -> Unit) {
+    // Appui long puis glisser : réordonne les pages.
+    var drag by remember { mutableIntStateOf(-1) }
+    var dx by remember { mutableFloatStateOf(0f) }
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(pages.size) { i ->
             val p = pages[i]
@@ -711,7 +739,36 @@ fun PageStrip(pages: List<Page>, sel: Int, onSelect: (Int) -> Unit) {
                 value = withContext(Dispatchers.Default) { Images.decode(p.bytes, 240)?.let { Images.rotate(it, p.rot) } }
             }
             val on = i == sel
-            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            val moving = drag == i
+            Column(
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .zIndex(if (moving) 1f else 0f)
+                    .graphicsLayer {
+                        if (moving) { translationX = dx; scaleX = 1.08f; scaleY = 1.08f; shadowElevation = 12f }
+                    }
+                    .then(
+                        if (onMove == null) Modifier else Modifier.pointerInput(i, pages.size) {
+                            val step = (64 + 8).dp.toPx()
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { drag = i; dx = 0f },
+                                onDrag = { c, d -> c.consume(); dx += d.x },
+                                onDragEnd = {
+                                    val to = (i + kotlin.math.round(dx / step).toInt()).coerceIn(0, pages.size - 1)
+                                    drag = -1; dx = 0f
+                                    if (to != i) onMove(i, to)
+                                },
+                                onDragCancel = { drag = -1; dx = 0f },
+                            )
+                        },
+                    )
+                    .semantics {
+                        if (onMove != null) customActions = listOfNotNull(
+                            if (i > 0) CustomAccessibilityAction("Déplacer à gauche") { onMove(i, i - 1); true } else null,
+                            if (i < pages.size - 1) CustomAccessibilityAction("Déplacer à droite") { onMove(i, i + 1); true } else null,
+                        )
+                    },
+            ) {
                 Card(
                     onClick = { onSelect(i) },
                     shape = MaterialTheme.shapes.small,
@@ -719,12 +776,14 @@ fun PageStrip(pages: List<Page>, sel: Int, onSelect: (Int) -> Unit) {
                         if (on) 2.dp else 1.dp,
                         if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                     ),
-                    modifier = Modifier.size(64.dp, 88.dp),
+                    modifier = Modifier.size(64.dp, 88.dp).semantics { contentDescription = "Page ${i + 1}" + if (on) ", sélectionnée" else "" },
                 ) {
                     th?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                        ?: Skeleton(Modifier.fillMaxSize())
                 }
                 Text("${i + 1}", style = MaterialTheme.typography.labelSmall, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
+    if (onMove != null && pages.size > 1) Hint("Appui long puis glisser pour réordonner.")
 }

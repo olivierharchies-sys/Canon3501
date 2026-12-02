@@ -12,8 +12,8 @@ android {
         applicationId = "be.canonhub"
         minSdk = 29
         targetSdk = 35
-        versionCode = 70
-        versionName = "3.3.0"
+        versionCode = 77
+        versionName = "3.3.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -38,7 +38,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 : code et ressources inutilisés retirés. Noms conservés (préférences, JNI, OpenCV).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {

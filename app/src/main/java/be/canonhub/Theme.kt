@@ -48,5 +48,23 @@ val LocalSnack = staticCompositionLocalOf { SnackbarHostState() }
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, shapes = AppShapes, content = content)
+    val dark = when (UiPrefs.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Icônes de la barre d'état lisibles quel que soit le thème choisi.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).run {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    val scheme = when {
+        UiPrefs.dynamic && android.os.Build.VERSION.SDK_INT >= 31 ->
+            if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
+        dark -> Dark
+        else -> Light
+    }
+    MaterialTheme(colorScheme = scheme, shapes = AppShapes, content = content)
 }

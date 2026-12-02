@@ -4,3 +4,6 @@ app/src/main/cpp/gp/
 build/
 app/build/
 app/.cxx/
+
+# État local de CodePilot (journaux, copie de secours)
+.codepilot/

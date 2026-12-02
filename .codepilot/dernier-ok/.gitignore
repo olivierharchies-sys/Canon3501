@@ -1,6 +1,0 @@
-# Produits par la CI (pilote Gutenprint)
-app/src/main/cpp/gp/
-.gradle/
-build/
-app/build/
-app/.cxx/

@@ -2,4 +2,8 @@
 <!-- Fichiers temporaires partagés vers Canon PRINT. -->
 <paths>
     <cache-path name="cache" path="." />
+    <!-- Dernier document imprimé (widget, raccourci « Réimprimer »). -->
+    <files-path name="last" path="last/" />
+    <!-- Journal d'impression : documents réimprimables. -->
+    <files-path name="journal" path="journal/" />
 </paths>

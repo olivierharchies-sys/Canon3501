@@ -140,12 +140,12 @@ fun CalThumb(ph: CalPhoto, size: Int, selected: Boolean = false, badge: ImageVec
 @Composable
 fun CalendarScreen(m: Modifier, onPrint: (Uri) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = keepScope("Calendar")
     val s = CalStore
     val p = s.proj
     val photos = s.photos
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    var busy by keep("Calendar.busy") { mutableStateOf(false) }
+    var msg by keep("Calendar.msg") { mutableStateOf("") }
     val slots = remember(p.format, p.year, p.start, p.cover) { CalEngine.slots(p) }
     val sel = s.sel.coerceIn(0, slots.lastIndex)
     val n = slots.size

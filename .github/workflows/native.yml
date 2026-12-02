@@ -24,7 +24,7 @@ jobs:
   native:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Pilote d'impression libre Gutenprint (GPL v2+), compilé pour Android arm64.
       - name: Gutenprint (arm64)

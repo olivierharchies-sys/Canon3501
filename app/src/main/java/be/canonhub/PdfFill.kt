@@ -232,21 +232,21 @@ private fun SignPad(onDone: (List<List<Offset>>) -> Unit, onCancel: () -> Unit) 
 @Composable
 fun PdfFillScreen(m: Modifier, onPrint: (Uri) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = keepScope("PdfFill")
     val prefs = remember { PrinterPrefs(ctx) }
-    var uri by remember { mutableStateOf<Uri?>(null) }
-    var count by remember { mutableIntStateOf(0) }
-    var page by remember { mutableIntStateOf(0) }
-    var tool by remember { mutableStateOf(PdfFill.Tool.Text) }
-    var textSz by remember { mutableFloatStateOf(0.016f) }
-    var signW by remember { mutableFloatStateOf(0.28f) }
-    var stamp by remember { mutableStateOf(PdfFill.STAMPS[0]) }
-    val marks = remember { mutableStateListOf<PdfFill.Mark>() }
-    var sign by remember { mutableStateOf(PdfFill.loadSign(prefs)) }
-    var askText by remember { mutableStateOf<Offset?>(null) }
-    var pad by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    var uri by keep("PdfFill.uri") { mutableStateOf<Uri?>(null) }
+    var count by keep("PdfFill.count") { mutableIntStateOf(0) }
+    var page by keep("PdfFill.page") { mutableIntStateOf(0) }
+    var tool by keep("PdfFill.tool") { mutableStateOf(PdfFill.Tool.Text) }
+    var textSz by keep("PdfFill.textSz") { mutableFloatStateOf(0.016f) }
+    var signW by keep("PdfFill.signW") { mutableFloatStateOf(0.28f) }
+    var stamp by keep("PdfFill.stamp") { mutableStateOf(PdfFill.STAMPS[0]) }
+    val marks = keep("PdfFill.marks") { mutableStateListOf<PdfFill.Mark>() }
+    var sign by keep("PdfFill.sign") { mutableStateOf(PdfFill.loadSign(prefs)) }
+    var askText by keep("PdfFill.askText") { mutableStateOf<Offset?>(null) }
+    var pad by keep("PdfFill.pad") { mutableStateOf(false) }
+    var busy by keep("PdfFill.busy") { mutableStateOf(false) }
+    var msg by keep("PdfFill.msg") { mutableStateOf("") }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u == null) return@rememberLauncherForActivityResult

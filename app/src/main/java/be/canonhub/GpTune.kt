@@ -184,7 +184,7 @@ fun GpTuneScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
 
 /** Curseur avec valeur et boutons −/+ pour un réglage fin. */
 @Composable
-private fun Knob(label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float = 0.05f, on: (Float) -> Unit) {
+fun Knob(label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float = 0.05f, on: (Float) -> Unit) {
     fun snap(v: Float) = ((v / step).roundToInt() * step).coerceIn(range.start, range.endInclusive)
     Column {
         Row(Modifier.fillMaxWidth()) {

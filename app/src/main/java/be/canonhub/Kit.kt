@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +77,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 /** Dégradés de chaque fonction : même couleur partout (accueil, en-tête, bouton). */
 object Brand {
@@ -155,8 +160,9 @@ fun <T> Segmented(
             val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, label = "seg")
             val fg by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, label = "segT")
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(bg)
-                    .clickable(enabled = enabled) { onSel(v) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+                    .selectable(selected = on, enabled = enabled, role = androidx.compose.ui.semantics.Role.Tab) { onSel(v) }
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -190,7 +196,7 @@ fun ChoiceTile(
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .border(if (selected) 2.dp else 1.dp, bd, RoundedCornerShape(18.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
             .padding(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -262,7 +268,7 @@ fun Fold(
             ) { Icon(icon, null, tint = accent, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (sub != null) Hint(sub)
             }
             Icon(Icons.Filled.ExpandMore, if (on) "Replier" else "Déplier", Modifier.rotate(rot))
@@ -295,7 +301,8 @@ fun Counter(label: String, value: Int, range: IntRange, icon: ImageVector? = nul
 @Composable
 fun Switcher(label: String, checked: Boolean, sub: String? = null, icon: ImageVector? = null, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onChange(!checked) }.padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -306,7 +313,8 @@ fun Switcher(label: String, checked: Boolean, sub: String? = null, icon: ImageVe
             Text(label, style = MaterialTheme.typography.bodyLarge)
             if (sub != null) Hint(sub)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        // Rangée entière cliquable : l'interrupteur n'est qu'un témoin (un seul élément pour TalkBack).
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -395,10 +403,11 @@ fun SheetGlyph(landscape: Boolean, nUp: Int, color: Boolean, modifier: Modifier 
 @Composable
 fun BigButton(text: String, icon: ImageVector, colors: List<Color>, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
     val on = enabled && !busy
+    val view = androidx.compose.ui.platform.LocalView.current
     Box(
         Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(18.dp))
             .background(if (enabled) Brush.horizontalGradient(colors) else SolidColor(MaterialTheme.colorScheme.surfaceContainerHigh))
-            .clickable(enabled = on, onClick = onClick),
+            .clickable(enabled = on) { Buzz.tap(view); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,7 +456,7 @@ fun KeepAwake(on: Boolean) {
 @Composable
 fun StatusMsg(msg: String, busy: Boolean) {
     KeepAwake(busy)
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
+    if (busy) StepBar(msg)
     if (msg.isNotEmpty()) {
         val clip = LocalClipboardManager.current
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -249,7 +249,8 @@ private fun StudioGallery(m: Modifier) {
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(StudioProjects.list(ctx)) }
-    var confirmDel by remember { mutableStateOf<StudioSaved?>(null) }
+    val snack = LocalSnack.current
+    val appScope = LocalAppScope.current
     val f = s.format
     val tpls = remember(f) { StudioTpl.list(f) }
     val occ = s.occasion
@@ -273,14 +274,6 @@ private fun StudioGallery(m: Modifier) {
         }
     }
 
-    confirmDel?.let { sv ->
-        AlertDialog(
-            onDismissRequest = { confirmDel = null },
-            title = { Text("Supprimer « ${sv.name} » ?") },
-            confirmButton = { TextButton(onClick = { StudioProjects.delete(sv); saved = StudioProjects.list(ctx); confirmDel = null }) { Text("Supprimer") } },
-            dismissButton = { TextButton(onClick = { confirmDel = null }) { Text("Annuler") } },
-        )
-    }
 
     ActionScreen(m, bottom = {
         StatusMsg(msg, busy)
@@ -333,7 +326,12 @@ private fun StudioGallery(m: Modifier) {
                             Text("${sv.format.label} · ${java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.FRANCE).format(java.util.Date(sv.date))}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { confirmDel = sv }) { Icon(Icons.Filled.Delete, "Supprimer") }
+                        IconButton(onClick = {
+                            saved = saved.filter { it != sv }
+                            undoable(appScope, snack, "« ${sv.name} » supprimé", onUndo = { saved = StudioProjects.list(ctx) }) {
+                                StudioProjects.delete(sv)
+                            }
+                        }) { Icon(Icons.Filled.Delete, "Supprimer") }
                     }
                 }
             }
@@ -358,10 +356,10 @@ private class Raw(var id: Long = 0, var cx: Float = 0f, var cy: Float = 0f, var 
 @Composable
 private fun StudioEditor(m: Modifier, d: SDoc, prefs: PrinterPrefs, ip: String, onPrint: (Uri) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = keepScope("Studio")
     val s = StudioStore
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    var busy by keep("Studio.busy") { mutableStateOf(false) }
+    var msg by keep("Studio.msg") { mutableStateOf("") }
     val bitmaps = remember { mutableStateMapOf<String, Bitmap>() }
     val need = remember(d) {
         buildSet {

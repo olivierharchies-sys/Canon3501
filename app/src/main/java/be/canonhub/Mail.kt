@@ -210,22 +210,22 @@ private fun AddrDialog(init: Addr, title: String, save: Boolean, onDone: (Addr, 
 @Composable
 fun MailScreen(m: Modifier, onPrint: (Uri) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = keepScope("Mail")
     val prefs = remember { PrinterPrefs(ctx) }
-    var labels by remember { mutableStateOf(false) }
-    var env by remember { mutableStateOf(Courrier.Env.DL) }
-    var sheet by remember { mutableStateOf(Courrier.Sheet.L7160) }
-    var book by remember { mutableStateOf(AddrBook.load(prefs)) }
-    var sender by remember { mutableStateOf(AddrBook.sender(prefs)) }
-    var withSender by remember { mutableStateOf(prefs.bool("envSender", true)) }
-    var rcpt by remember { mutableStateOf<List<Addr>>(emptyList()) }
-    var skip by remember { mutableIntStateOf(0) }
-    var repeat by remember { mutableIntStateOf(1) }
-    var border by remember { mutableStateOf(false) }
-    var edit by remember { mutableStateOf<String?>(null) }    // "new", "sender"
-    var pick by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    var labels by keep("Mail.labels") { mutableStateOf(false) }
+    var env by keep("Mail.env") { mutableStateOf(Courrier.Env.DL) }
+    var sheet by keep("Mail.sheet") { mutableStateOf(Courrier.Sheet.L7160) }
+    var book by keep("Mail.book") { mutableStateOf(AddrBook.load(prefs)) }
+    var sender by keep("Mail.sender") { mutableStateOf(AddrBook.sender(prefs)) }
+    var withSender by keep("Mail.withSender") { mutableStateOf(prefs.bool("envSender", true)) }
+    var rcpt by keep("Mail.rcpt") { mutableStateOf<List<Addr>>(emptyList()) }
+    var skip by keep("Mail.skip") { mutableIntStateOf(0) }
+    var repeat by keep("Mail.repeat") { mutableIntStateOf(1) }
+    var border by keep("Mail.border") { mutableStateOf(false) }
+    var edit by keep("Mail.edit") { mutableStateOf<String?>(null) }    // "new", "sender"
+    var pick by keep("Mail.pick") { mutableStateOf(false) }
+    var busy by keep("Mail.busy") { mutableStateOf(false) }
+    var msg by keep("Mail.msg") { mutableStateOf("") }
 
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u == null) return@rememberLauncherForActivityResult

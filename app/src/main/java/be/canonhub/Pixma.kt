@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -201,22 +202,34 @@ object PixmaScan {
      * Numérise avec reprise : au réveil de l'imprimante, la 1re connexion est souvent coupée
      * (« connection abort », pas de réponse). Jusqu'à 3 essais tant qu'aucune ligne n'est reçue.
      */
-    suspend fun scan(ip: String, dpi: Int, color: Boolean, area: Area, progress: (Float) -> Unit = {}): ByteArray {
-        var attempt = 0
-        while (true) {
-            var got = false
-            try {
-                return scanOnce(ip, dpi, color, area) { got = true; progress(it) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                val net = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
-                    e.message?.let { "UDP" in it || "TCP" in it || "BJNP" in it } == true
-                if (got || !net || ++attempt >= 3) throw e
-                kotlinx.coroutines.delay(3000)
+    suspend fun scan(ip: String, dpi: Int, color: Boolean, area: Area, progress: (Float) -> Unit = {}): ByteArray =
+        // Un seul scan à la fois (tuile, écran, étalonnage) : deux sessions BJNP simultanées se corrompent.
+        lock.withLock {
+            var attempt = 0
+            var restarted = false
+            while (true) {
+                var got = false
+                try {
+                    return@withLock scanOnce(ip, dpi, color, area) { got = true; progress(it) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    val net = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
+                        e.message?.let { "UDP" in it || "TCP" in it || "BJNP" in it } == true
+                    if (!net) throw e
+                    if (got) {
+                        // Coupure en cours de scan (Wi-Fi) : une seule reprise complète.
+                        if (restarted) throw e
+                        restarted = true
+                        progress(0f)
+                    } else if (++attempt >= 3) throw e
+                    delay(3000)
+                }
             }
+            @Suppress("UNREACHABLE_CODE") error("inaccessible")
         }
-    }
+
+    private val lock = kotlinx.coroutines.sync.Mutex()
 
     /** Numérise une zone de la vitre (toujours en couleur, gris converti ensuite) et renvoie un JPEG. */
     private suspend fun scanOnce(ip: String, dpi: Int, color: Boolean, area: Area, progress: (Float) -> Unit): ByteArray = withContext(Dispatchers.IO) {

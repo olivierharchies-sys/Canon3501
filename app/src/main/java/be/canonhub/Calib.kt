@@ -210,9 +210,10 @@ object Calib {
             if (t == 0) continue
             var r = lut[r0]; var g = lut[g0]; var b = lut[b0]
             if (m != null) {
-                val r2 = (m[0] * r + m[1] * g + m[2] * b + m[3] * 1024) shr 10
-                val g2 = (m[4] * r + m[5] * g + m[6] * b + m[7] * 1024) shr 10
-                val b2 = (m[8] * r + m[9] * g + m[10] * b + m[11] * 1024) shr 10
+                // Décalages déjà ×1024 dans FileFix : ne pas remultiplier.
+                val r2 = (m[0] * r + m[1] * g + m[2] * b + m[3]) shr 10
+                val g2 = (m[4] * r + m[5] * g + m[6] * b + m[7]) shr 10
+                val b2 = (m[8] * r + m[9] * g + m[10] * b + m[11]) shr 10
                 r = r2.coerceIn(0, 255); g = g2.coerceIn(0, 255); b = b2.coerceIn(0, 255)
             }
             if (t < 30) { r = r0 + (r - r0) * t / 30; g = g0 + (g - g0) * t / 30; b = b0 + (b - b0) * t / 30 }
