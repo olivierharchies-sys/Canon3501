@@ -57,6 +57,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FlipToBack
@@ -361,7 +362,7 @@ fun PrintScreen(
         val dpi = when (o.quality) { Quality.Draft -> 150; Quality.Standard -> 200; Quality.High -> 300 }
         val job = if (oneCopy) Gutenprint.Job(orient = o.orient)
             else Gutenprint.Job(copies, collate, rest, o.orient, reverse)
-        val res = Gutenprint.print(ctx, ip, u, mm, drv.selFor(o.color), o.borderless, o.fill, dpi, job = job, colorFix = true) { msg = it }
+        val res = Gutenprint.print(ctx, ip, u, mm, drv.selFor(o.color), o.borderless, o.fill, dpi, truePage = o.actual, job = job, colorFix = true) { msg = it }
         markPrint(ctx)
         return res
     }
@@ -683,6 +684,7 @@ fun PrintScreen(
             }
             Switcher("Sans bordure", opts.borderless, "Photo jusqu'au bord", Icons.Filled.CropFree) { setOpts(opts.copy(borderless = it)) }
             Switcher("Remplir la page", opts.fill, "Photo recadrée pour couvrir la case", Icons.Filled.Crop) { setOpts(opts.copy(fill = it)) }
+            Switcher("Taille réelle (100 %)", opts.actual, "PDF A4 sans réduction : papeterie, plans, gabarits", Icons.Filled.Straighten) { setOpts(opts.copy(actual = it)) }
         }
 
         if (UiPrefs.expert && !sheetMode && route != Route.Ipp) CFold(

@@ -66,9 +66,11 @@ data class PrintOpts(
     val borderless: Boolean = false,
     val nUp: Int = 1,
     val fill: Boolean = false,
+    /** Taille réelle : page entière à 100 %, sans réduction à la zone imprimable. */
+    val actual: Boolean = false,
 ) {
     /** Rappel pour la fenêtre Canon : réglages qu'Android ne peut pas transmettre. */
-    fun save(): String = listOf(paper.name, type.name, quality.name, orient.name, color, borderless, nUp, fill).joinToString("|")
+    fun save(): String = listOf(paper.name, type.name, quality.name, orient.name, color, borderless, nUp, fill, actual).joinToString("|")
 
     fun reminder(): String =
         "Dans la fenêtre Canon (Plus d'options) : type « ${type.label} », qualité « ${quality.label} »" +
@@ -106,7 +108,7 @@ data class Extras(
 fun printOptsOf(s: String): PrintOpts = runCatching {
     val p = s.split("|")
     PrintOpts(Paper.valueOf(p[0]), MediaType.valueOf(p[1]), Quality.valueOf(p[2]), Orient.valueOf(p[3]),
-        p[4].toBoolean(), p[5].toBoolean(), p[6].toInt(), p[7].toBoolean())
+        p[4].toBoolean(), p[5].toBoolean(), p[6].toInt(), p[7].toBoolean(), p.getOrNull(8) == "true")
 }.getOrDefault(PrintOpts())
 
 object PrintPrep {
