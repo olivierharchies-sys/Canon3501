@@ -72,7 +72,7 @@ object Transfer {
         ServerSocket(0).use { server ->
             server.soTimeout = 1000
             val info = NsdServiceInfo().apply {
-                serviceName = "Canon G3000 – ${Build.MANUFACTURER} ${Build.MODEL}".take(60)
+                serviceName = "Imprimo – ${Build.MANUFACTURER} ${Build.MODEL}".take(60)
                 serviceType = TYPE
                 port = server.localPort
             }

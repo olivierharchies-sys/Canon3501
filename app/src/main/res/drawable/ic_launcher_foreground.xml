@@ -1,26 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icône : imprimante à réservoirs (4 encres C M Y K) avec feuille entrante et sortante. -->
+<!-- Icône « Imprimo » : imprimante souriante, gouttes d'encre C M Y, feuille tirée comme une langue. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Feuille entrante -->
-    <path android:fillColor="#FFFFFF" android:pathData="M38,24h32v24h-32z" />
-    <path android:fillColor="#B4BAC6" android:pathData="M42,29h24v2h-24z M42,34h18v2h-18z" />
+    <!-- Gouttes d'encre (cheveux) -->
+    <path android:fillColor="#00B8D4" android:pathData="M42,24c0,0 -5,6 -5,9.5a5,5 0,0 0,10 0c0,-3.5 -5,-9.5 -5,-9.5z" />
+    <path android:fillColor="#E91E63" android:pathData="M54,20c0,0 -5,6 -5,9.5a5,5 0,0 0,10 0c0,-3.5 -5,-9.5 -5,-9.5z" />
+    <path android:fillColor="#FFD600" android:pathData="M66,24c0,0 -5,6 -5,9.5a5,5 0,0 0,10 0c0,-3.5 -5,-9.5 -5,-9.5z" />
     <!-- Corps -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M30,42h48a4,4 0,0 1,4 4v22a4,4 0,0 1,-4 4h-48a4,4 0,0 1,-4 -4v-22a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#DDE4FF" android:pathData="M26,46a4,4 0,0 1,4 -4h48a4,4 0,0 1,4 4v2h-56z" />
-    <!-- Réservoirs d'encre -->
-    <path android:fillColor="#00ACC1" android:pathData="M31,52h6v8h-6z" />
-    <path android:fillColor="#D81B60" android:pathData="M39,52h6v8h-6z" />
-    <path android:fillColor="#FDD835" android:pathData="M47,52h6v8h-6z" />
-    <path android:fillColor="#212121" android:pathData="M55,52h6v8h-6z" />
-    <!-- Voyant -->
-    <path android:fillColor="#43A047" android:pathData="M74,56m-2.5,0a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0" />
-    <!-- Fente de sortie -->
-    <path android:fillColor="#0B1F66" android:pathData="M32,64h44v4h-44z" />
-    <!-- Feuille sortante -->
-    <path android:fillColor="#FFFFFF" android:pathData="M36,66h36v18h-36z" />
-    <path android:fillColor="#2F5BEA" android:pathData="M40,71h22v2.5h-22z" />
-    <path android:fillColor="#B4BAC6" android:pathData="M40,76h16v2h-16z" />
+        android:pathData="M32,38h44a8,8 0,0 1,8 8v20a8,8 0,0 1,-8 8h-44a8,8 0,0 1,-8 -8v-20a8,8 0,0 1,8 -8z" />
+    <path android:fillColor="#FFE3D6"
+        android:pathData="M24,62h60v4a8,8 0,0 1,-8 8h-44a8,8 0,0 1,-8 -8z" />
+    <!-- Yeux -->
+    <path android:fillColor="#2B2B3A" android:pathData="M43,51m-5,0a5,5 0,1 0,10 0a5,5 0,1 0,-10 0" />
+    <path android:fillColor="#2B2B3A" android:pathData="M65,51m-5,0a5,5 0,1 0,10 0a5,5 0,1 0,-10 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M44.8,49.2m-1.8,0a1.8,1.8 0,1 0,3.6 0a1.8,1.8 0,1 0,-3.6 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M66.8,49.2m-1.8,0a1.8,1.8 0,1 0,3.6 0a1.8,1.8 0,1 0,-3.6 0" />
+    <!-- Joues -->
+    <path android:fillColor="#FF9AA8" android:pathData="M34,58m-3,0a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
+    <path android:fillColor="#FF9AA8" android:pathData="M74,58m-3,0a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
+    <!-- Bouche-fente souriante -->
+    <path android:fillColor="#2B2B3A" android:pathData="M42,60h24a2,2 0,0 1,0 4h-0.5c-3,4 -20,4 -23,0h-0.5a2,2 0,0 1,0 -4z" />
+    <!-- Feuille-langue -->
+    <path android:fillColor="#FFFFFF" android:pathData="M45,63h18v20a2,2 0,0 1,-2 2h-14a2,2 0,0 1,-2 -2z" />
+    <path android:fillColor="#FF7A45" android:pathData="M54,80.5c-0.3,-0.3 -5,-3.6 -5,-6.4a2.6,2.6 0,0 1,5 -1a2.6,2.6 0,0 1,5 1c0,2.8 -4.7,6.1 -5,6.4z" />
 </vector>

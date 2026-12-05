@@ -114,7 +114,8 @@ class MainActivity : ComponentActivity() {
         Calib.load(this)
         if (savedInstanceState == null) incoming.value = intent
         runCatching { WatchWorker.schedule(this) }
-        runCatching { Updater.schedule(this) }
+        // Ancienne mise à jour GitHub retirée : annule la tâche planifiée des installations existantes.
+        runCatching { androidx.work.WorkManager.getInstance(this).cancelUniqueWork("update") }
         setContent {
             AppTheme {
                 App(prefs, incoming.value) { incoming.value = null }
@@ -129,7 +130,7 @@ class MainActivity : ComponentActivity() {
 }
 
 enum class Screen(val title: String) {
-    Home("Canon G3000"), Print("Imprimer"), Scan("Numériser"), Copy("Copier"),
+    Home("Imprimo"), Print("Imprimer"), Scan("Numériser"), Copy("Copier"),
     Ink("Encre et état"), Maintenance("Entretien"), Queue("File d'attente"),
     Info("Infos imprimante"), Settings("Réglages"), History("Documents"), Calib("Étalonnage"),
     GpTune("Réglage du pilote"), Calendar("Calendrier photo"), Studio("Créations"),

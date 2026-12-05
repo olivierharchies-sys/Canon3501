@@ -25,7 +25,7 @@ object Backup {
      * file « Imprimer plus tard » (ses documents ne sont pas transférés).
      */
     private fun ignored(name: String) =
-        name == Updater.PREFS || name == "later" || name.startsWith("com.google") || name.startsWith("androidx") || name.startsWith("WebView") ||
+        name == "update" || name == "later" || name.startsWith("com.google") || name.startsWith("androidx") || name.startsWith("WebView") ||
             name.startsWith("_") || name.contains("mlkit", true) || name.contains("firebase", true)
 
     private fun prefNames(ctx: Context): List<String> =
