@@ -412,7 +412,8 @@ object Gutenprint {
         runCatching { if (stopped) Tray.empty(ctx) else Tray.used(ctx, pagesSent) }
         if (stopped) {
             val pwd = PrinterPrefs(ctx).ruiPassword
-            val cancel = if (pwd.isNotBlank()) runCatching { Rui.cancel(ip, pwd); " Page en attente annulée." }.getOrDefault("") else ""
+            // Mot de passe vide : Rui essaie le n° de série (PSE).
+            val cancel = runCatching { Rui.cancel(ip, pwd); " Page en attente annulée." }.getOrDefault("")
             return@withContext "Bac vide après $pagesSent page(s) envoyée(s).${cancel.ifEmpty { " Appuyez sur Stop pour annuler la page en attente." }}"
         }
         if (!t.diag) return@withContext "Envoyé à l'imprimante par le pilote intégré ($kb Ko)." + Tray.warning(ctx)

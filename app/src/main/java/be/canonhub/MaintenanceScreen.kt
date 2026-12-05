@@ -213,7 +213,7 @@ fun MaintenanceScreen(m: Modifier, prefs: PrinterPrefs, ip: String, go: (Screen)
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Hint("Mode Web : mêmes commandes que la page https://$ip/. Mot de passe par défaut : n° de série. Fermez toute session ouverte dans un navigateur.")
+            Hint("Mode Web : mêmes commandes que la page https://$ip/. Champ vide : n° de série (PSE) lu sur l'imprimante. Fermez toute session ouverte dans un navigateur.")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Transport.entries.forEach { tr ->
                     FilterChip(

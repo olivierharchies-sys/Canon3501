@@ -158,6 +158,11 @@ object Bjnp {
         return String(r, start, end - start).trim()
     }
 
+    /** N° de série (champ PSE de l'identifiant) : mot de passe administrateur par défaut des Canon. Null si absent. */
+    fun serial(ip: String): String? = runCatching {
+        Regex("(?:^|;)\\s*PSE:([^;]+)").find(deviceId(ip))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     /** État de l'imprimante (UDP 0x20, comme cups-bjnp) : chaîne brute, format propre au modèle. */
     fun status(ip: String): String {
         val r = udp(ip, 0x20, 1, 0, ByteArray(0))
@@ -390,8 +395,9 @@ object Rui {
             ?: Regex("""SBID["']?\s*[:=,]\s*["']([0-9A-Za-z]{16,})""").find(page)?.groupValues?.get(1) ?: ""
     }
 
-    private fun login(ip: String, pwd: String) {
-        if (pwd.isBlank()) throw IOException("mot de passe administrateur requis")
+    private fun login(ip: String, pwd0: String) {
+        // Champ vide : n° de série (PSE) lu sur l'imprimante, mot de passe d'usine.
+        val pwd = pwd0.ifBlank { Bjnp.serial(ip) ?: throw IOException("mot de passe administrateur requis (n° de série illisible)") }
         if (!pwd.matches(Regex("[0-9A-Za-z]{4,32}"))) throw IOException("mot de passe : 4 à 32 lettres ou chiffres")
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest(pwd.toByteArray())
             .joinToString("") { "%02x".format(it) }
