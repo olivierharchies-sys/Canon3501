@@ -7,3 +7,6 @@ app/.cxx/
 
 # État local de CodePilot (journaux, copie de secours)
 .codepilot/
+
+# Clé de signature (jamais dans le dépôt)
+*.jks

@@ -12,12 +12,19 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v5
         with: { gradle-version: '8.7' }
+      - name: Clé de signature
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > app/release.jks; fi
       - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          if [ -f gradlew ]; then chmod +x gradlew; ./gradlew assembleDebug --stacktrace
-          else gradle assembleDebug --stacktrace; fi
+          if [ -f gradlew ]; then chmod +x gradlew; ./gradlew assembleRelease --stacktrace
+          else gradle assembleRelease --stacktrace; fi
       - uses: actions/upload-artifact@v6
-        with: { name: codepilot-apk, path: '**/build/outputs/apk/debug/*.apk' }
+        with: { name: codepilot-apk, path: '**/build/outputs/apk/release/*.apk' }
       - name: Tests unitaires
         continue-on-error: true
         run: |

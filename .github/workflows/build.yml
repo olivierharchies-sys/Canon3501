@@ -65,8 +65,19 @@ jobs:
           (cd stage/gp/share/gutenprint && zip -qr $GITHUB_WORKSPACE/app/src/main/assets/gutenprint-data.zip .)
           ls -la $OUT/lib $GITHUB_WORKSPACE/app/src/main/assets
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      # Clé de signature perso (secrets KEYSTORE_B64, KEYSTORE_PASSWORD, KEY_ALIAS).
+      - name: Clé de signature
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > app/release.jks
+          else echo "::warning::Secret KEYSTORE_B64 absent : APK signé avec la clé debug"; fi
+
+      - name: Build release APK (R8)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: gradle assembleRelease --no-daemon
 
       # Tests unitaires : bloquants. En cas d'échec, pas d'APK ; rapport publié.
       - name: Tests unitaires
@@ -83,7 +94,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: canon3501-apk
-          path: "**/build/outputs/apk/debug/*.apk"
+          path: "**/build/outputs/apk/release/*.apk"
           if-no-files-found: error
           retention-days: 1
 
@@ -98,7 +109,7 @@ jobs:
           set -e
           VC=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" canon3501.apk
+          cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" canon3501.apk
           if gh release view "v$VC" >/dev/null 2>&1; then
             gh release upload "v$VC" canon3501.apk --clobber
           else

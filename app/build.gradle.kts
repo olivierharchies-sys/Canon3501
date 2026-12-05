@@ -12,8 +12,8 @@ android {
         applicationId = "be.canonhub"
         minSdk = 29
         targetSdk = 35
-        versionCode = 86
-        versionName = "3.5.1"
+        versionCode = 87
+        versionName = "3.6.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -34,10 +34,20 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Clé perso (anti-Play Protect) : fichier décodé par la CI depuis le secret KEYSTORE_B64.
+        val ks = file(System.getenv("RELEASE_KEYSTORE") ?: "release.jks")
+        if (ks.exists()) create("release") {
+            storeFile = ks
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS") ?: "imprimo"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
+            // Sans secret (build local) : clé debug, pour que la compilation passe quand même.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // R8 : code et ressources inutilisés retirés. Noms conservés (préférences, JNI, OpenCV).
             isMinifyEnabled = true
             isShrinkResources = true
