@@ -369,7 +369,17 @@ object Gutenprint {
                         yield(note(nEnd()))
                         yield(CanonTools.XML_END)
                     }
-                    Bjnp.send(ip, parts.asIterable(), title = "CanonHub", timeout = 120_000)
+                    // Imprimante occupée (tâche précédente en cours) : on attend qu'elle se libère et on renvoie.
+                    // Rien n'a été lu dans [parts] avant la connexion : la séquence repart de zéro sans doublon.
+                    val until = System.currentTimeMillis() + 15 * 60_000L
+                    while (true) {
+                        try { Bjnp.send(ip, parts.asIterable(), title = "CanonHub", timeout = 120_000); break }
+                        catch (e: BusyException) {
+                            if (System.currentTimeMillis() > until) throw IOException("imprimante toujours occupée après 15 min")
+                            step("imprimante occupée : attente de la fin de l'impression en cours…")
+                            Bjnp.waitIdle(ip)
+                        }
+                    }
                     fail?.let { throw it }
                 }
             } finally {
