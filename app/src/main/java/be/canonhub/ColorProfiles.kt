@@ -283,7 +283,10 @@ object ColorProfiles {
     fun curveLut(p: List<Int>): IntArray = IntArray(256) { v ->
         val k = (v / 64).coerceAtMost(3)
         val t = (v - XS[k]).toFloat() / (XS[k + 1] - XS[k])
-        val p0 = p[maxOf(k - 1, 0)].toFloat(); val p1 = p[k].toFloat(); val p2 = p[k + 1].toFloat(); val p3 = p[minOf(k + 2, 4)].toFloat()
+        val p1 = p[k].toFloat(); val p2 = p[k + 1].toFloat()
+        // Extrémités prolongées en ligne droite : courbe neutre = identité exacte (sinon hautes lumières +5).
+        val p0 = if (k > 0) p[k - 1].toFloat() else 2 * p1 - p2
+        val p3 = if (k < 3) p[k + 2].toFloat() else 2 * p2 - p1
         val y = 0.5f * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t)
         y.roundToInt().coerceIn(0, 255)
     }

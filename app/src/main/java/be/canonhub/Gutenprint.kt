@@ -384,6 +384,7 @@ object Gutenprint {
                                 yield(note(data))
                             }
                         } catch (e: Exception) {
+                            ErrLog.add("Pilote Gutenprint (page $n)", e)
                             fail = e
                         }
                         yield(note(nEnd()))

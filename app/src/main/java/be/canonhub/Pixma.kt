@@ -11,12 +11,7 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import kotlin.math.pow
 
@@ -65,40 +60,19 @@ object PixmaScan {
         private lateinit var ins: DataInputStream
         private lateinit var out: OutputStream
 
-        private fun header(cmd: Int, len: Int, sess: Int = session): ByteArray = ByteBuffer.allocate(16).apply {
-            put("BJNP".toByteArray()); put(2.toByte()); put(cmd.toByte())
-            putShort(0.toShort()); putShort((++seq).toShort()); putShort(sess.toShort()); putInt(len)
-        }.array()
+        private fun header(cmd: Int, len: Int, sess: Int = session): ByteArray =
+            BjnpWire.header(2, cmd, ++seq, sess, len)
 
-        private fun field(s: String, size: Int): ByteArray {
-            val b = ByteArray(size)
-            val u = s.toByteArray(Charsets.UTF_16BE)
-            System.arraycopy(u, 0, b, 0, minOf(u.size, size - 2))
-            return b
-        }
-
-        private fun udp(cmd: Int, pl: ByteArray): ByteArray = DatagramSocket().use { s ->
-            s.soTimeout = 3000
-            val msg = header(cmd, pl.size) + pl
-            s.send(DatagramPacket(msg, msg.size, InetAddress.getByName(ip), PORT))
-            val buf = ByteArray(2048)
-            val p = DatagramPacket(buf, buf.size)
-            try { s.receive(p) } catch (e: SocketTimeoutException) { throw IOException("pas de réponse UDP $PORT") }
-            buf.copyOf(p.length)
-        }
+        private fun udp(cmd: Int, pl: ByteArray): ByteArray =
+            BjnpWire.udp(ip, PORT, header(cmd, pl.size) + pl, 3000, "pas de réponse UDP $PORT")
 
         suspend fun open() {
-            val r = udp(UDP_JOB, ByteArray(8) + field("android", 64) + field("canonhub", 64) + field("Scan", 256))
+            val f = BjnpWire::field
+            val r = udp(UDP_JOB, ByteArray(8) + f("android", 64) + f("canonhub", 64) + f("Scan", 256))
             if (r.size < 16 || String(r, 0, 4) != "BJNP") throw IOException("réponse BJNP invalide")
             session = u16(r, 10)
-            var s = Socket()
-            var err: Exception? = null
-            for (i in 0 until 3) {
-                try { s.connect(InetSocketAddress(ip, PORT), 3000); err = null; break } catch (e: Exception) {
-                    err = e; s.close(); s = Socket(); delay(500)
-                }
-            }
-            if (err != null) throw IOException("TCP $PORT fermé : ${err.message}")
+            val (s, err) = BjnpWire.connect(ip, PORT)
+            if (s == null) throw IOException("TCP $PORT fermé : ${err?.message}")
             s.soTimeout = 30000
             s.tcpNoDelay = true
             sock = s
@@ -216,6 +190,7 @@ object PixmaScan {
                 } catch (e: IOException) {
                     val net = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
                         e.message?.let { "UDP" in it || "TCP" in it || "BJNP" in it } == true
+                    ErrLog.add("Scan BJNP (essai ${attempt + 1})", e)
                     if (!net) throw e
                     if (got) {
                         // Coupure en cours de scan (Wi-Fi) : une seule reprise complète.

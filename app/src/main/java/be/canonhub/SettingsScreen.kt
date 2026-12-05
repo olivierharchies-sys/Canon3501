@@ -293,6 +293,31 @@ fun SettingsScreen(m: Modifier, prefs: PrinterPrefs, ip: String, onSave: (String
 
         UpdateSection()
 
+        ErrorsSection()
+
+    }
+}
+
+/** Journal des erreurs : lecture, partage (texte), effacement. */
+@Composable
+private fun ErrorsSection() {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(ErrLog.text()) }
+    var open by remember { mutableStateOf(false) }
+    val n = text.lines().count { it.isNotBlank() && it.startsWith(" ").not() && "[" in it }
+    Section("Journal des erreurs", Icons.Filled.Build, sub = if (n == 0) "Aucune erreur" else "$n erreur(s) enregistrée(s)") {
+        Hint("Erreurs réseau, pilote, scan et plantages. Utile pour signaler un problème.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = { text = ErrLog.text(); open = !open }) { Text(if (open) "Masquer" else "Afficher") }
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = {
+                val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Imprimo : journal des erreurs")
+                    .putExtra(Intent.EXTRA_TEXT, ErrLog.text())
+                ctx.startActivity(Intent.createChooser(i, "Partager le journal"))
+            }) { Text("Partager") }
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = { ErrLog.clear(); text = ErrLog.text() }) { Text("Effacer") }
+        }
+        if (open) Text(text.lines().takeLast(60).joinToString("\n"), style = MaterialTheme.typography.bodySmall)
     }
 }
 

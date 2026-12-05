@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ErrLog.init(this)
         val prefs = PrinterPrefs(this)
         prefs.loadHints()
         UiPrefs.load(prefs)

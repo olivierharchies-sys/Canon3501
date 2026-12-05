@@ -3,14 +3,11 @@ package be.canonhub
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 
 /**
@@ -96,6 +93,7 @@ object CanonTools {
                 return@withContext tr.label
             } catch (e: Exception) {
                 errors += "${tr.label} : ${e.message}"
+                ErrLog.add("Entretien ${t.name} via ${tr.label}", e)
             }
         }
         throw IOException(errors.joinToString("\n"))
@@ -113,7 +111,7 @@ object CanonTools {
 class BusyException(msg: String) : IOException(msg)
 
 /** Un seul envoi à la fois vers l'imprimante, tous transports confondus (BJNP, LPD). */
-internal val printLock = Any()
+internal val printLock = kotlinx.coroutines.sync.Mutex()
 
 /** Protocole réseau propriétaire Canon (port 8611), comme cups-bjnp. */
 object Bjnp {
@@ -123,30 +121,15 @@ object Bjnp {
     private const val TCP_PRINT = 0x21
 
     private fun header(cmd: Int, seq: Int, session: Int, len: Int): ByteArray =
-        ByteBuffer.allocate(16).apply {
-            put("BJNP".toByteArray()); put(1.toByte()); put(cmd.toByte())
-            putShort(0.toShort()); putShort(seq.toShort()); putShort(session.toShort()); putInt(len)
-        }.array()
+        BjnpWire.header(1, cmd, seq, session, len)
 
-    private fun field(s: String, size: Int): ByteArray {
-        val b = ByteArray(size)
-        val u = s.toByteArray(Charsets.UTF_16BE)
-        System.arraycopy(u, 0, b, 0, minOf(u.size, size - 2))
-        return b
-    }
+    private fun field(s: String, size: Int) = BjnpWire.field(s, size)
 
     private fun udp(ip: String, cmd: Int, seq: Int, session: Int, pl: ByteArray): ByteArray =
-        DatagramSocket().use { s ->
-            s.soTimeout = 2500
-            val msg = header(cmd, seq, session, pl.size) + pl
-            s.send(DatagramPacket(msg, msg.size, InetAddress.getByName(ip), PORT))
-            val buf = ByteArray(2048)
-            val p = DatagramPacket(buf, buf.size)
-            try { s.receive(p) } catch (e: SocketTimeoutException) { throw IOException("pas de réponse UDP 8611 : imprimante éteinte ou hors Wi-Fi ?") }
-            buf.copyOf(p.length)
-        }
+        BjnpWire.udp(ip, PORT, header(cmd, seq, session, pl.size) + pl, 2500,
+            "pas de réponse UDP 8611 : imprimante éteinte ou hors Wi-Fi ?")
 
-    private fun u16(d: ByteArray, i: Int) = ((d[i].toInt() and 0xFF) shl 8) or (d[i + 1].toInt() and 0xFF)
+    private fun u16(d: ByteArray, i: Int) = BjnpWire.u16(d, i)
 
     /** Identifiant IEEE 1284 (modèle, langages) via UDP. */
     fun deviceId(ip: String): String {
@@ -204,24 +187,23 @@ object Bjnp {
 
     /** Comme Pixma.Link : numéros de message dès 0, connexion TCP en 3 essais, accusé de réception vérifié. */
     /** Un seul travail à la fois (impression, entretien) : sessions BJNP sérialisées. */
-    fun send(ip: String, parts: Iterable<ByteArray>, title: String = "Maintenance", timeout: Int = 8000) =
-        synchronized(printLock) { sendNow(ip, parts, title, timeout) }
+    suspend fun send(ip: String, parts: Iterable<ByteArray>, title: String = "Maintenance", timeout: Int = 8000) =
+        printLock.withLock {
+            try { withContext(Dispatchers.IO) { sendNow(ip, parts, title, timeout) } } catch (e: Exception) {
+                if (e !is BusyException && e !is kotlinx.coroutines.CancellationException) ErrLog.add("Impression BJNP ($title)", e)
+                throw e
+            }
+        }
 
-    private fun sendNow(ip: String, parts: Iterable<ByteArray>, title: String, timeout: Int) {
+    private suspend fun sendNow(ip: String, parts: Iterable<ByteArray>, title: String, timeout: Int) {
         var seq = 0
         val details = ByteArray(8) + field("android", 64) + field("canonhub", 64) + field(title, 256)
         val r = udp(ip, JOB_DETAILS, seq, 0, details)
         if (r.size < 16 || String(r, 0, 4) != "BJNP") throw IOException("réponse BJNP invalide")
         val session = u16(r, 10)
         try {
-            var s = Socket()
-            var err: Exception? = null
-            for (i in 0 until 3) {
-                try { s.connect(InetSocketAddress(ip, PORT), 3000); err = null; break } catch (e: Exception) {
-                    err = e; s.close(); s = Socket(); Thread.sleep(500)
-                }
-            }
-            if (err != null) throw BusyException("TCP $PORT fermé : ${err.message}")
+            val (s, err) = BjnpWire.connect(ip, PORT)
+            if (s == null) throw BusyException("TCP $PORT fermé : ${err?.message}")
             s.use {
                 it.soTimeout = timeout
                 it.tcpNoDelay = true
@@ -243,7 +225,7 @@ object Bjnp {
                         if (got <= 0) {
                             // Relance rapide : une pause longue laisse la tête attendre les données (impression saccadée).
                             if (++idle > 1200) throw IOException("imprimante n'accepte plus de données")
-                            Thread.sleep(50)
+                            delay(50)
                         } else { idle = 0; off += minOf(got, chunk.size) }
                     }
                 }
@@ -261,7 +243,13 @@ object Lpd {
         if (b != 0) throw IOException("refus LPD ($step, code $b)")
     }
 
-    fun send(ip: String, data: ByteArray, job: String) = synchronized(printLock) { sendNow(ip, data, job) }
+    suspend fun send(ip: String, data: ByteArray, job: String) =
+        printLock.withLock {
+            try { withContext(Dispatchers.IO) { sendNow(ip, data, job) } } catch (e: Exception) {
+                if (e !is kotlinx.coroutines.CancellationException) ErrLog.add("Impression LPD ($job)", e)
+                throw e
+            }
+        }
 
     private fun sendNow(ip: String, data: ByteArray, job: String) {
         var last: Exception = IOException("LPD indisponible")

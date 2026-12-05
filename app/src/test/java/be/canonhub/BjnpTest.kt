@@ -30,4 +30,18 @@ class BjnpTest {
             assertTrue("fin de travail absente : $t", p.endsWith("</cmd>") && "EndJob" in p)
         }
     }
+
+    @Test fun wireHeader() {
+        val h = BjnpWire.header(2, 0x21, 5, 0x1234, 100)
+        assertEquals("BJNP", String(h, 0, 4))
+        assertEquals(2, h[4].toInt()); assertEquals(0x21, h[5].toInt())
+        assertEquals(5, BjnpWire.u16(h, 8)); assertEquals(0x1234, BjnpWire.u16(h, 10))
+        assertEquals(100, java.nio.ByteBuffer.wrap(h, 12, 4).int)
+    }
+
+    @Test fun wireFieldTruncated() {
+        val f = BjnpWire.field("x".repeat(100), 64)
+        assertEquals(64, f.size)
+        assertEquals(0, f[62].toInt()); assertEquals(0, f[63].toInt())
+    }
 }
