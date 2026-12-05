@@ -1,3 +1,3 @@
 package be.canonhub
 
-// Vide : remplacé par object Shortcuts dans Ergo.kt. Fichier supprimable.
+// Vide : contenu réparti dans d’autres fichiers (v3.7.0). Fichier supprimable.
