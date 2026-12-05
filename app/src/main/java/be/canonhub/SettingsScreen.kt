@@ -288,6 +288,10 @@ fun SettingsScreen(m: Modifier, prefs: PrinterPrefs, ip: String, onSave: (String
         AutoSettings(prefs)
 
         BackupSection()
+
+        TransferSection()
+
+        UpdateSection()
     }
 }
 

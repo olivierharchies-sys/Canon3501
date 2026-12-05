@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+# Publication des « Releases » (mise à jour automatique de l'appli).
+permissions:
+  contents: write
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
@@ -82,3 +86,21 @@ jobs:
           path: "**/build/outputs/apk/debug/*.apk"
           if-no-files-found: error
           retention-days: 1
+
+      # Mise à jour auto : l'appli lit la dernière Release (tag v<versionCode>).
+      # Nouvelle Release seulement si versionCode a changé ; sinon l'APK est remplacé.
+      - name: Publier la Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -e
+          VC=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" canon3501.apk
+          if gh release view "v$VC" >/dev/null 2>&1; then
+            gh release upload "v$VC" canon3501.apk --clobber
+          else
+            gh release create "v$VC" canon3501.apk --title "$VN ($VC)" --notes "${MSG:-Version $VN}" --target "$GITHUB_SHA" --latest
+          fi

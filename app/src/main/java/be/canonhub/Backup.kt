@@ -20,9 +20,9 @@ object Backup {
     /** Fichiers de réglages dans filesDir. */
     private val FILES = listOf("nozzle_ref.txt")
 
-    /** Préférences de bibliothèques tierces, ignorées. */
+    /** Préférences de bibliothèques tierces et propres à ce téléphone (mises à jour), ignorées. */
     private fun ignored(name: String) =
-        name.startsWith("com.google") || name.startsWith("androidx") || name.startsWith("WebView") ||
+        name == Updater.PREFS || name.startsWith("com.google") || name.startsWith("androidx") || name.startsWith("WebView") ||
             name.startsWith("_") || name.contains("mlkit", true) || name.contains("firebase", true)
 
     private fun prefNames(ctx: Context): List<String> =
@@ -40,8 +40,17 @@ object Backup {
 
     /** Écrit la sauvegarde. Renvoie un résumé. */
     fun export(ctx: Context, uri: Uri): String {
+        val root = toJson(ctx)
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString(1).toByteArray()) }
+            ?: error("écriture impossible")
+        val prefs = root.getJSONObject("prefs")
+        val keys = prefs.keys().asSequence().sumOf { prefs.getJSONObject(it).length() }
+        return "Sauvegarde créée : ${prefs.length()} groupes, $keys réglages, ${root.getJSONObject("files").length()} fichier(s)."
+    }
+
+    /** Tous les réglages en JSON (fichier ou transfert vers un autre téléphone). */
+    fun toJson(ctx: Context): JSONObject {
         val prefs = JSONObject()
-        var keys = 0
         prefNames(ctx).forEach { n ->
             val o = JSONObject()
             ctx.getSharedPreferences(n, Context.MODE_PRIVATE).all.forEach { (k, v) ->
@@ -56,7 +65,7 @@ object Backup {
                     is Set<*> -> JSONObject().put("t", "ss").put("v", JSONArray(v.map { it.toString() }))
                     else -> null
                 }
-                if (e != null) { o.put(k, e); keys++ }
+                if (e != null) o.put(k, e)
             }
             if (o.length() > 0) prefs.put(n, o)
         }
@@ -65,19 +74,21 @@ object Backup {
             val file = File(ctx.filesDir, f)
             if (file.isFile) files.put(f, Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
         }
-        val root = JSONObject()
+        return JSONObject()
             .put("format", FORMAT).put("version", VERSION)
             .put("date", System.currentTimeMillis())
             .put("app", runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "")
             .put("prefs", prefs).put("files", files)
-        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString(1).toByteArray()) }
-            ?: error("écriture impossible")
-        return "Sauvegarde créée : ${prefs.length()} groupes, $keys réglages, ${files.length()} fichier(s)."
     }
 
     /** Lit et vérifie la sauvegarde sans rien appliquer. */
     fun read(ctx: Context, uri: Uri): JSONObject {
         val txt = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: error("lecture impossible")
+        return parse(txt)
+    }
+
+    /** Vérifie un contenu de sauvegarde (fichier ou transfert). */
+    fun parse(txt: String): JSONObject {
         val o = runCatching { JSONObject(txt) }.getOrElse { error("fichier illisible") }
         require(o.optString("format") == FORMAT) { "ce fichier n'est pas une sauvegarde Canon" }
         require(o.optInt("version") in 1..VERSION) { "version de sauvegarde non prise en charge" }

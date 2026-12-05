@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
         Calib.load(this)
         if (savedInstanceState == null) incoming.value = intent
         runCatching { WatchWorker.schedule(this) }
+        runCatching { Updater.schedule(this) }
         setContent {
             AppTheme {
                 App(prefs, incoming.value) { incoming.value = null }
