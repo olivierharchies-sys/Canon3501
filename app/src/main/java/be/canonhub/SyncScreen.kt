@@ -146,3 +146,37 @@ fun TransferSection() {
         if (msg.isNotEmpty() && sendCode == null) Text(msg, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+/** Nouvelles versions sur GitHub : téléchargement par le navigateur. */
+@Composable
+fun UpdateSection() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<Updater.Release?>(null) }
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+
+    Section("Mises à jour", Icons.Filled.SystemUpdate, sub = "Version $version (${Updater.current(ctx)}) — depuis GitHub") {
+        Hint("Télécharger ouvre le navigateur. Touchez ensuite le fichier pour l'installer.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f), enabled = !busy, onClick = {
+                busy = true; msg = "Vérification…"; found = null
+                scope.launch {
+                    try {
+                        found = Updater.check(ctx)
+                        msg = found?.let { "Nouvelle version : ${it.name}" } ?: "L'appli est à jour."
+                    } catch (e: Exception) { msg = "Vérification impossible : ${e.message}" }
+                    busy = false
+                }
+            }) { Text("Vérifier") }
+            found?.let { r ->
+                Button(modifier = Modifier.weight(1f), onClick = {
+                    runCatching { Updater.open(ctx, r) }.onFailure { msg = "Aucun navigateur disponible." }
+                }) { Text("Télécharger") }
+            }
+        }
+        found?.notes?.takeIf { it.isNotBlank() }?.let { Hint(it.take(400)) }
+        if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodyMedium)
+    }
+}

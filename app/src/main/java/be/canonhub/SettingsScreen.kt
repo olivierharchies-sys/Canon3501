@@ -291,6 +291,8 @@ fun SettingsScreen(m: Modifier, prefs: PrinterPrefs, ip: String, onSave: (String
 
         TransferSection()
 
+        UpdateSection()
+
     }
 }
 
