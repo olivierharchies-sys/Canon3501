@@ -20,9 +20,12 @@ object Backup {
     /** Fichiers de réglages dans filesDir. */
     private val FILES = listOf("nozzle_ref.txt")
 
-    /** Préférences de bibliothèques tierces et propres à ce téléphone (mises à jour), ignorées. */
+    /**
+     * Préférences ignorées : bibliothèques tierces, propres à ce téléphone (mises à jour),
+     * file « Imprimer plus tard » (ses documents ne sont pas transférés).
+     */
     private fun ignored(name: String) =
-        name == Updater.PREFS || name.startsWith("com.google") || name.startsWith("androidx") || name.startsWith("WebView") ||
+        name == Updater.PREFS || name == "later" || name.startsWith("com.google") || name.startsWith("androidx") || name.startsWith("WebView") ||
             name.startsWith("_") || name.contains("mlkit", true) || name.contains("firebase", true)
 
     private fun prefNames(ctx: Context): List<String> =
@@ -106,7 +109,7 @@ object Backup {
     /** Remplace tous les réglages par ceux de la sauvegarde. */
     fun restore(ctx: Context, o: JSONObject) {
         val prefs = o.optJSONObject("prefs") ?: JSONObject()
-        val names = prefNames(ctx).toSet() + prefs.keys().asSequence().toSet()
+        val names = prefNames(ctx).toSet() + prefs.keys().asSequence().filterNot(::ignored).toSet()
         val granted = ctx.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
         names.forEach { n ->
             val ed = ctx.getSharedPreferences(n, Context.MODE_PRIVATE).edit().clear()
