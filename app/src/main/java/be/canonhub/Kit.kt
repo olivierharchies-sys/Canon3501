@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Card
@@ -46,6 +47,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -463,7 +465,8 @@ fun StatusMsg(msg: String, busy: Boolean) {
             androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) {
                 Text(msg, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
-            if (!busy) TextButton(onClick = { clip.setText(AnnotatedString(msg)) }) { Text("Copier") }
+            // Icône de taille fixe : le libellé « Copier » se coupait en grand affichage.
+            if (!busy) IconButton(onClick = { clip.setText(AnnotatedString(msg)) }) { Icon(Icons.Filled.ContentCopy, "Copier") }
         }
     }
 }

@@ -138,6 +138,8 @@ object Stationery {
         val binding: Float = 0f,
         /** Recto-verso manuel : impaires, retournement guidé, puis paires. */
         val duplexManual: Boolean = false,
+        /** Épaisseur des traits (× réglage d'origine). */
+        val weight: Float = 1f,
     ) {
         val count get() = if (untilEmpty && !duplexManual) TRAY else pages
         /** Pages paires = versos (repère, reliure et numéro côté droit/gauche inversés). */
@@ -148,7 +150,7 @@ object Stationery {
         fun save(): String = org.json.JSONObject().put("k", kind.name).put("s", step.toDouble()).put("i", ink.name)
             .put("m", margin).put("t", title).put("p", pages).put("pu", punch.name).put("pb", punchBack).put("u", untilEmpty)
             .put("n", num).put("ns", numStart).put("nst", numStep).put("no", numOuter)
-            .put("bi", binding.toDouble()).put("dm", duplexManual).toString()
+            .put("bi", binding.toDouble()).put("dm", duplexManual).put("w", weight.toDouble()).toString()
 
         companion object {
             fun load(s: String?): Opts = runCatching {
@@ -159,10 +161,14 @@ object Stationery {
                     Punch.of(o.optString("pu")), o.optBoolean("pb"), o.optBoolean("u"),
                     o.optBoolean("n"), o.optInt("ns", 1).coerceIn(1, 999), if (o.optInt("nst", 1) == 2) 2 else 1,
                     o.optBoolean("no"), o.optDouble("bi", 0.0).toFloat(), o.optBoolean("dm"),
+                    o.optDouble("w", 1.0).toFloat().takeIf { it in Stationery.WEIGHTS } ?: 1f,
                 )
             }.getOrDefault(Opts())
         }
     }
+
+    /** Épaisseurs proposées (1 = réglage d'origine). */
+    val WEIGHTS = listOf(0.7f, 1f, 1.5f, 2f)
 
     /** Capacité du bac arrière de la G3501 (papier ordinaire). */
     const val TRAY = 100
@@ -184,9 +190,10 @@ object Stationery {
             c.drawText("${o.numStart + page * o.numStep}", x, H - M - 1f, np)
         }
         if (o.kind == Kind.Mark) return
-        val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = o.ink.rgb; strokeWidth = 0.15f; style = Paint.Style.STROKE }
-        val bold = Paint(thin).apply { strokeWidth = 0.35f }
-        val red = Paint(thin).apply { color = Color.rgb(230, 120, 120); strokeWidth = 0.3f }
+        val wk = o.weight
+        val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = o.ink.rgb; strokeWidth = 0.15f * wk; style = Paint.Style.STROKE }
+        val bold = Paint(thin).apply { strokeWidth = 0.35f * wk }
+        val red = Paint(thin).apply { color = Color.rgb(230, 120, 120); strokeWidth = 0.3f * wk }
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(80, 80, 80); textSize = 4f }
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = o.ink.rgb; style = Paint.Style.FILL }
         var top = M
@@ -219,13 +226,13 @@ object Stationery {
                 var y = top
                 while (y <= b) {
                     var x = l
-                    while (x <= r) { c.drawCircle(x, y, 0.3f, dot); x += o.step }
+                    while (x <= r) { c.drawCircle(x, y, 0.3f * wk, dot); x += o.step }
                     y += o.step
                 }
             }
             Kind.Mm -> {
-                val mid = Paint(thin).apply { strokeWidth = 0.25f }
-                val big = Paint(thin).apply { strokeWidth = 0.4f }
+                val mid = Paint(thin).apply { strokeWidth = 0.25f * wk }
+                val big = Paint(thin).apply { strokeWidth = 0.4f * wk }
                 val x0 = l; val y0 = top
                 val nx = ((r - x0) / 10f).toInt() * 10; val ny = ((b - y0) / 10f).toInt() * 10
                 for (i in 0..nx) { val p = if (i % 10 == 0) big else if (i % 5 == 0) mid else thin; c.drawLine(x0 + i, y0, x0 + i, y0 + ny, p) }
@@ -237,7 +244,7 @@ object Stationery {
                 var y = top; var row = 0
                 while (y <= b) {
                     var x = l + if (row % 2 == 1) o.step / 2 else 0f
-                    while (x <= r) { c.drawCircle(x, y, 0.3f, dot); x += o.step }
+                    while (x <= r) { c.drawCircle(x, y, 0.3f * wk, dot); x += o.step }
                     y += dy; row++
                 }
             }
@@ -519,7 +526,11 @@ fun StationeryScreen(m: Modifier, prefs: PrinterPrefs, ip: String, onPrint: (Uri
             if (o.kind in Stationery.STEP) {
                 Chips(listOf(4f, 5f, 6f, 7f, 8f, 10f), o.step, { "${it.toInt()} mm" }) { o = o.copy(step = it) }
             }
-            if (o.kind != Stationery.Kind.Mark) Chips(Stationery.Ink.entries, o.ink, { it.label }) { o = o.copy(ink = it) }
+            if (o.kind != Stationery.Kind.Mark) {
+                Chips(Stationery.Ink.entries, o.ink, { it.label }) { o = o.copy(ink = it) }
+                Label("Épaisseur des traits")
+                Chips(Stationery.WEIGHTS, o.weight, { when (it) { 0.7f -> "Fin"; 1f -> "Normal"; 1.5f -> "Marqué"; else -> "Fort" } }) { o = o.copy(weight = it) }
+            }
             if (o.kind in setOf(Stationery.Kind.Lined, Stationery.Kind.Seyes, Stationery.Kind.Grid)) {
                 Switcher("Marge rouge", o.margin) { o = o.copy(margin = it) }
             }
