@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -15,6 +16,7 @@ import java.net.URL
  */
 object Updater {
     private const val REPO = "olivierharchies-sys/canon3501"
+    private const val NOTIF = 6
 
     data class Release(val code: Int, val name: String, val notes: String, val url: String)
 
@@ -39,6 +41,21 @@ object Updater {
 
     /** Version plus récente que celle installée, ou null. */
     suspend fun check(ctx: Context): Release? = latest()?.takeIf { it.code > current(ctx) }
+
+    /** Au démarrage, une fois par jour : notification si une nouvelle version est publiée (une seule fois par version). */
+    fun daily(ctx: Context) {
+        val app = ctx.applicationContext
+        val sp = app.getSharedPreferences("update", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - sp.getLong("lastCheck", 0L) < 24 * 3_600_000L) return
+        sp.edit().putLong("lastCheck", now).apply()
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            val r = runCatching { check(app) }.getOrNull() ?: return@launch
+            if (sp.getInt("notified", 0) == r.code) return@launch
+            sp.edit().putInt("notified", r.code).apply()
+            Notif.show(app, NOTIF, "Nouvelle version : ${r.name}", "Réglages › Mises à jour › Télécharger.", screen = Screen.Settings)
+        }
+    }
 
     /** Ouvre le lien de l'APK dans le navigateur : téléchargement puis installation par Android. */
     fun open(ctx: Context, r: Release) = ctx.startActivity(

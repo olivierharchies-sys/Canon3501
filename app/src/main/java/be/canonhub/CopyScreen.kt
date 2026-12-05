@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Collections
@@ -133,6 +134,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
     var sel by keep("Copy.sel") { mutableIntStateOf(0) }
     var auto by keep("Copy.auto") { mutableStateOf(prefs.bool("copyAuto", false)) }
     var keepSize by keep("Copy.keep") { mutableStateOf(prefs.bool("copyKeep", true)) }
+    var punch by keep("Copy.punch") { mutableStateOf(Punch.of(prefs.str("copyPunch", ""))) }
     var count by keep("Copy.count") { mutableIntStateOf(prefs.int("copyCount", 0)) }
     var last by keep("Copy.last") { mutableStateOf<List<CopyItem>>(emptyList()) }
     var saveAsk by keep("Copy.saveAsk") { mutableStateOf<Classify.Guess?>(null) }
@@ -153,7 +155,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
     /** Une feuille déjà mise en page : pilote intégré, IPP direct ou fenêtre Android. */
     suspend fun printSheetRaw(bmp: Bitmap): String = when (route) {
         Route.Driver -> try {
-            driverSheet(ctx, ip, drv, bmp, color, copies, gpDpi, truePage = keepSize) { msg = it }
+            driverSheet(ctx, ip, drv, bmp, color, copies, gpDpi, truePage = keepSize, punch = punch) { msg = it }
         } catch (e: Exception) {
             printBitmap(ctx, "copie", bmp)
             "Pilote intégré : échec (${e.message}). Fenêtre Android ouverte."
@@ -201,7 +203,7 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
             return if (docs > 1) "$docs documents sur 1 feuille. $r" else r
         }
         val r = if (route == Route.Driver) try {
-            driverFile(ctx, ip, drv, Uri.fromFile(f), "application/pdf", color, copies, gpDpi, truePage = keepSize) { msg = it }
+            driverFile(ctx, ip, drv, Uri.fromFile(f), "application/pdf", color, copies, gpDpi, truePage = keepSize, punch = punch) { msg = it }
         } catch (e: Exception) {
             androidPrint(ctx, Uri.fromFile(f), "application/pdf")
             "Pilote intégré : échec (${e.message}). Fenêtre Android ouverte."
@@ -449,6 +451,11 @@ fun CopyScreen(m: Modifier, prefs: PrinterPrefs, ip: String) {
                     }) { Text("Vider") }
                 }
             }
+        }
+
+        if (route == Route.Driver && area != Area.Card) Fold("Repère perforatrice", Icons.Filled.Remove, sub = punch.label, accent = Brand.Copy[1]) {
+            Chips(Punch.entries, punch, { it.label }) { punch = it; prefs.setStr("copyPunch", it.name) }
+            Hint("Trait gris au bord gauche de chaque feuille copiée.")
         }
 
         if (UiPrefs.expert && area != Area.Card) Fold("Mise en page et format", Icons.AutoMirrored.Filled.ViewQuilt, sub = layout.label, accent = Brand.Copy[1]) {

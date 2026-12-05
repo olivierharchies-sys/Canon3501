@@ -68,9 +68,12 @@ data class PrintOpts(
     val fill: Boolean = false,
     /** Taille réelle : page entière à 100 %, sans réduction à la zone imprimable. */
     val actual: Boolean = false,
+    /** Repères de perforatrice (pilote intégré). */
+    val punch: Punch = Punch.None,
+    val punchBack: Boolean = false,
 ) {
     /** Rappel pour la fenêtre Canon : réglages qu'Android ne peut pas transmettre. */
-    fun save(): String = listOf(paper.name, type.name, quality.name, orient.name, color, borderless, nUp, fill, actual).joinToString("|")
+    fun save(): String = listOf(paper.name, type.name, quality.name, orient.name, color, borderless, nUp, fill, actual, punch.name, punchBack).joinToString("|")
 
     fun reminder(): String =
         "Dans la fenêtre Canon (Plus d'options) : type « ${type.label} », qualité « ${quality.label} »" +
@@ -92,6 +95,9 @@ data class Extras(
     val mirror: Boolean = false,
     val watermark: String = "",
     val numbers: Boolean = false,
+    /** Premier numéro et incrément (1 ou 2). */
+    val numStart: Int = 1,
+    val numStep: Int = 1,
     val header: String = "",
     val date: Boolean = false,
     val crop: FloatArray? = null,
@@ -108,7 +114,8 @@ data class Extras(
 fun printOptsOf(s: String): PrintOpts = runCatching {
     val p = s.split("|")
     PrintOpts(Paper.valueOf(p[0]), MediaType.valueOf(p[1]), Quality.valueOf(p[2]), Orient.valueOf(p[3]),
-        p[4].toBoolean(), p[5].toBoolean(), p[6].toInt(), p[7].toBoolean(), p.getOrNull(8) == "true")
+        p[4].toBoolean(), p[5].toBoolean(), p[6].toInt(), p[7].toBoolean(), p.getOrNull(8) == "true",
+        Punch.of(p.getOrNull(9)), p.getOrNull(10) == "true")
 }.getOrDefault(PrintOpts())
 
 object PrintPrep {
@@ -300,7 +307,8 @@ object PrintPrep {
         }
         if (x.numbers) {
             tp.textAlign = Paint.Align.CENTER
-            c.drawText("$n / $total", w / 2, h - m - 5f, tp)
+            val txt = if (x.numStart == 1 && x.numStep == 1) "$n / $total" else "${x.numStart + (n - 1) * x.numStep}"
+            c.drawText(txt, w / 2, h - m - 5f, tp)
         }
         if (x.footer.isNotBlank()) {
             tp.textAlign = Paint.Align.LEFT

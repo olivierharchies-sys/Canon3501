@@ -210,6 +210,12 @@ object Gutenprint {
         val pages: String = "",
         val orient: Orient = Orient.Auto,
         val reverse: Boolean = false,
+        /** Repères de perforatrice ajoutés au bord de chaque feuille. */
+        val punch: Punch = Punch.None,
+        /** Recto-verso : repère au bord droit sur les pages paires. */
+        val punchBack: Boolean = false,
+        /** Une tâche par page ; arrêt dès que l'imprimante signale « plus de papier ». */
+        val stopWhenEmpty: Boolean = false,
     )
 
     /** « 1-3, 5 » → indices 0, 1, 2, 4. Vide = toutes les pages. */
@@ -283,6 +289,7 @@ object Gutenprint {
         fun step(m: String) { main.post { onStep(m) } }
         var sent = 0L
         var pagesSent = 0
+        var stopped = false
         val head = java.io.ByteArrayOutputStream()
         fun note(d: ByteArray): ByteArray {
             sent += d.size
@@ -313,11 +320,16 @@ object Gutenprint {
             // Gutenprint n'entoure pas le flux G3000 du XML Canon (début/fin de travail, passage en mode
             // impression) : sans lui, la G3501 accepte les données mais n'imprime rien. On l'ajoute,
             // comme pour les commandes d'entretien.
-            val groups = if (t.dry > 0 && seq.size > 1) seq.map { listOf(it) } else listOf(seq)
+            val groups = if ((t.dry > 0 || job.stopWhenEmpty) && seq.size > 1) seq.map { listOf(it) } else listOf(seq)
             var n = 0
             try {
                 groups.forEachIndexed { gi, g ->
-                    if (gi > 0) {
+                    if (stopped) return@forEachIndexed
+                    if (gi > 0 && job.stopWhenEmpty) {
+                        step("page $n en cours d'impression…")
+                        if (paperOut(ip)) { stopped = true; return@forEachIndexed }
+                    }
+                    if (gi > 0 && t.dry > 0) {
                         step("séchage ${t.dry} s avant la page ${n + 1}…")
                         kotlinx.coroutines.delay(t.dry * 1000L)
                     }
@@ -344,6 +356,14 @@ object Gutenprint {
                                     pages.drawInto(i, cv, boxL, fill)
                                     cv.restore()
                                 } else pages.drawInto(i, cv, box, fill)
+                                if (job.punch != Punch.None) {
+                                    // Coordonnées de la feuille entière (mm), marges non imprimables comprises.
+                                    cv.save()
+                                    cv.translate((-a[2] * dpi / 72).toFloat(), (-a[5] * dpi / 72).toFloat())
+                                    cv.scale(px, px)
+                                    job.punch.draw(cv, (a[0] * 25.4 / 72).toFloat(), (a[1] * 25.4 / 72).toFloat(), Punch.right(job.punchBack, n))
+                                    cv.restore()
+                                }
                                 var p = 0
                                 var chroma = 0L
                                 for (y in 0 until h) {
@@ -389,12 +409,39 @@ object Gutenprint {
         val kb = sent / 1024
         // Suivi en arrière-plan : fin d'impression, bourrage, plus de papier, imprimante injoignable.
         PrintWatch.start(ctx, ip, "$pagesSent page(s) envoyée(s)")
-        if (!t.diag) return@withContext "Envoyé à l'imprimante par le pilote intégré ($kb Ko)."
+        runCatching { if (stopped) Tray.empty(ctx) else Tray.used(ctx, pagesSent) }
+        if (stopped) {
+            val pwd = PrinterPrefs(ctx).ruiPassword
+            val cancel = if (pwd.isNotBlank()) runCatching { Rui.cancel(ip, pwd); " Page en attente annulée." }.getOrDefault("") else ""
+            return@withContext "Bac vide après $pagesSent page(s) envoyée(s).${cancel.ifEmpty { " Appuyez sur Stop pour annuler la page en attente." }}"
+        }
+        if (!t.diag) return@withContext "Envoyé à l'imprimante par le pilote intégré ($kb Ko)." + Tray.warning(ctx)
         // Diagnostic : début du flux Gutenprint et état de l'imprimante 3 s après.
         val txt = head.toByteArray().map { val c = it.toInt() and 0xFF; if (c in 32..126) c.toChar() else if (c == 0x1B) '␛' else '·' }.joinToString("")
         kotlinx.coroutines.delay(3000)
         val st = runCatching { Bjnp.readable(Bjnp.status(ip)) }.getOrElse { "illisible" }
         "Envoyé à l'imprimante par le pilote intégré ($kb Ko).\nÉtat : $st\nDébut du flux : $txt"
+    }
+
+    /**
+     * Attend la fin de la page en cours. Vrai si l'imprimante signale « plus de papier »,
+     * faux une fois la page terminée (ou après 3 min sans réponse claire).
+     */
+    private suspend fun paperOut(ip: String): Boolean {
+        val until = System.currentTimeMillis() + 180_000L
+        kotlinx.coroutines.delay(1500)
+        while (System.currentTimeMillis() < until) {
+            val xml = runCatching { Bjnp.status(ip) }.getOrNull()
+            if (xml != null) {
+                val st = Bjnp.tag(xml, "ivec:status"); val det = Bjnp.tag(xml, "ivec:status_detail")
+                val err = PrintWatch.problem(st, det)
+                if (err == "plus de papier") return true
+                val busy = st.lowercase().let { "print" in it || "busy" in it || "process" in it }
+                if (!busy && err == null) return false
+            }
+            kotlinx.coroutines.delay(1500)
+        }
+        return false
     }
 
     /** Lecture du fichier par blocs de 64 Ko, une trame BJNP par bloc. */

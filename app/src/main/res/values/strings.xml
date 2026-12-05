@@ -7,4 +7,5 @@
     <string name="sc_print">Imprimer</string>
     <string name="tile_scan">Scanner Canon</string>
     <string name="tile_copy">Copier (Canon)</string>
+    <string name="tile_paper">Papeterie rapide</string>
 </resources>

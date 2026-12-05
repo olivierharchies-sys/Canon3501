@@ -155,12 +155,13 @@ suspend fun driverFile(
     ctx: Context, ip: String, d: DriverState, uri: Uri, mime: String, color: Boolean, copies: Int, dpi: Int,
     truePage: Boolean = true,
     colorFix: Boolean = false,
+    punch: Punch = Punch.None,
     onStep: (String) -> Unit,
 ): String {
     if (ip.isBlank()) throw IOException("adresse IP manquante")
     val r = Gutenprint.print(
         ctx, ip, uri, mime, d.selFor(color), borderless = false, fill = false, dpi = dpi,
-        truePage = truePage, job = Gutenprint.Job(copies = copies, orient = Orient.Portrait), colorFix = colorFix, onStep = onStep,
+        truePage = truePage, job = Gutenprint.Job(copies = copies, orient = Orient.Portrait, punch = punch), colorFix = colorFix, onStep = onStep,
     )
     markPrint(ctx)
     return r
@@ -171,11 +172,12 @@ suspend fun driverSheet(
     ctx: Context, ip: String, d: DriverState, bmp: Bitmap, color: Boolean, copies: Int, dpi: Int,
     truePage: Boolean = true,
     colorFix: Boolean = false,
+    punch: Punch = Punch.None,
     onStep: (String) -> Unit,
 ): String {
     val f = File(ctx.cacheDir, "sheet-${System.currentTimeMillis()}.png")
     withContext(Dispatchers.IO) { f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-    return try { driverFile(ctx, ip, d, Uri.fromFile(f), "image/png", color, copies, dpi, truePage, colorFix, onStep) } finally { f.delete() }
+    return try { driverFile(ctx, ip, d, Uri.fromFile(f), "image/png", color, copies, dpi, truePage, colorFix, punch, onStep) } finally { f.delete() }
 }
 
 // ---------- Document choisi ----------
@@ -360,8 +362,8 @@ fun PrintScreen(
             Triple(Uri.fromFile(f), "application/pdf", "")
         } else Triple(uri, mime, r)
         val dpi = when (o.quality) { Quality.Draft -> 150; Quality.Standard -> 200; Quality.High -> 300 }
-        val job = if (oneCopy) Gutenprint.Job(orient = o.orient)
-            else Gutenprint.Job(copies, collate, rest, o.orient, reverse)
+        val job = (if (oneCopy) Gutenprint.Job(orient = o.orient)
+            else Gutenprint.Job(copies, collate, rest, o.orient, reverse)).copy(punch = o.punch, punchBack = o.punchBack)
         val res = Gutenprint.print(ctx, ip, u, mm, drv.selFor(o.color), o.borderless, o.fill, dpi, truePage = o.actual, job = job, colorFix = true) { msg = it }
         markPrint(ctx)
         return res
@@ -685,6 +687,12 @@ fun PrintScreen(
             Switcher("Sans bordure", opts.borderless, "Photo jusqu'au bord", Icons.Filled.CropFree) { setOpts(opts.copy(borderless = it)) }
             Switcher("Remplir la page", opts.fill, "Photo recadrée pour couvrir la case", Icons.Filled.Crop) { setOpts(opts.copy(fill = it)) }
             Switcher("Taille réelle (100 %)", opts.actual, "PDF A4 sans réduction : papeterie, plans, gabarits", Icons.Filled.Straighten) { setOpts(opts.copy(actual = it)) }
+            if (route == Route.Driver) {
+                TrayRow()
+                Label("Repère perforatrice")
+                Chips(Punch.entries, opts.punch, { it.label }) { setOpts(opts.copy(punch = it)) }
+                if (opts.punch != Punch.None) Switcher("Recto-verso", opts.punchBack, "Repère à droite sur les pages paires") { setOpts(opts.copy(punchBack = it)) }
+            }
         }
 
         if (UiPrefs.expert && !sheetMode && route != Route.Ipp) CFold(
@@ -711,6 +719,10 @@ fun PrintScreen(
             )
             Switcher("Date en haut à droite", extras.date) { extras = extras.copy(date = it) }
             Switcher("Numéros de feuille", extras.numbers, "En bas : 1 / 4") { extras = extras.copy(numbers = it) }
+            if (extras.numbers) {
+                Counter("Premier numéro", extras.numStart, 1..999) { extras = extras.copy(numStart = it) }
+                Chips(listOf(1, 2), extras.numStep, { "+$it" }) { extras = extras.copy(numStep = it) }
+            }
             OutlinedTextField(
                 extras.footer, { extras = extras.copy(footer = it) }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Pied de page (vide = aucun)") },

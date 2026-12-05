@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
         runCatching { WatchWorker.schedule(this) }
         // Ancienne mise à jour GitHub retirée : annule la tâche planifiée des installations existantes.
         runCatching { androidx.work.WorkManager.getInstance(this).cancelUniqueWork("update") }
+        runCatching { Updater.daily(this) }
         setContent {
             AppTheme {
                 App(prefs, incoming.value) { incoming.value = null }
@@ -376,7 +377,7 @@ private fun ScreenHost(
         Screen.History -> HistoryScreen(m)
         Screen.Calendar -> CalendarScreen(m, toPrint)
         Screen.Studio -> StudioScreen(m, prefs, ip, toPrint)
-        Screen.Stationery -> StationeryScreen(m, toPrint)
+        Screen.Stationery -> StationeryScreen(m, prefs, ip, toPrint)
         Screen.Mail -> MailScreen(m, toPrint)
         Screen.PdfFill -> PdfFillScreen(m, toPrint)
         Screen.Stats -> StatsScreen(m)
