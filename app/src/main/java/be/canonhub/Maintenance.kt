@@ -178,6 +178,17 @@ object Bjnp {
         kotlinx.coroutines.delay(2000)
     }
 
+    /** Entre deux pages : état lu toutes les 300 ms, prêt après deux lectures libres de suite (4 min max). */
+    suspend fun waitPage(ip: String, maxMs: Long = 240_000) {
+        val until = System.currentTimeMillis() + maxMs
+        var free = 0
+        while (free < 2 && System.currentTimeMillis() < until) {
+            kotlinx.coroutines.delay(300)
+            val st = runCatching { tag(status(ip), "ivec:status").lowercase() }.getOrDefault("")
+            if (st.isNotEmpty() && "print" !in st && "busy" !in st && "process" !in st) free++ else free = 0
+        }
+    }
+
     /** Champs lisibles de l'identifiant (MFG, MDL, CMD…). */
     fun fields(id: String): List<Pair<String, String>> = id.split(';').mapNotNull { f ->
         val k = f.substringBefore(':', "").trim()

@@ -10,6 +10,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -313,95 +314,89 @@ object Gutenprint {
             val boxL = RectF(cx - bh, cy - bw, cx + bh, cy + bw)
             val row = IntArray(w)
             val seq = sequence(job, pages.count)
-            // Flux continu : chaque page est envoyée dès qu'elle est calculée ; l'imprimante démarre
-            // pendant le calcul des suivantes.
-            // Séchage : une tâche par page et pause entre les tâches (une tâche ouverte sans données
-            // pourrait être abandonnée par l'imprimante).
+            // Une tâche par page : Gutenprint termine chaque page par une fin de travail (JobMode=Page),
+            // l'imprimante ignore donc les pages suivantes d'une même tâche.
             // Gutenprint n'entoure pas le flux G3000 du XML Canon (début/fin de travail, passage en mode
             // impression) : sans lui, la G3501 accepte les données mais n'imprime rien. On l'ajoute,
             // comme pour les commandes d'entretien.
-            val groups = if ((t.dry > 0 || job.stopWhenEmpty) && seq.size > 1) seq.map { listOf(it) } else listOf(seq)
+            // Page suivante calculée pendant l'impression de la précédente : pause minimale entre les pages.
             var n = 0
             try {
-                groups.forEachIndexed { gi, g ->
-                    if (stopped) return@forEachIndexed
-                    if (gi > 0 && job.stopWhenEmpty) {
-                        step("page $n en cours d'impression…")
-                        if (paperOut(ip)) { stopped = true; return@forEachIndexed }
-                    }
-                    if (gi > 0 && t.dry > 0) {
-                        step("séchage ${t.dry} s avant la page ${n + 1}…")
-                        kotlinx.coroutines.delay(t.dry * 1000L)
-                    }
-                    val err = nBegin(k, w, h)
-                    if (err.isNotEmpty()) throw IOException("pilote : $err")
-                    var fail: Exception? = null
-                    val parts = kotlin.sequences.sequence {
-                        yield(CanonTools.XML_START); yield(CanonTools.XML_MODE)
-                        // Erreur de calcul : la tâche est quand même fermée proprement (pas de travail
-                        // à moitié reçu bloqué dans l'imprimante), puis l'erreur est remontée.
-                        try {
-                            for (i in g) {
-                                n++
-                                step("préparation page $n/${seq.size}")
-                                page.eraseColor(Color.WHITE)
-                                val land = when (job.orient) {
-                                    Orient.Portrait -> false
-                                    Orient.Landscape -> true
-                                    Orient.Auto -> pages.isWide(i)
-                                }
-                                val cv = Canvas(page)
-                                if (land) {
-                                    cv.save(); cv.rotate(-90f, cx, cy)
-                                    pages.drawInto(i, cv, boxL, fill)
-                                    cv.restore()
-                                } else pages.drawInto(i, cv, box, fill)
-                                if (job.punch != Punch.None) {
-                                    // Coordonnées de la feuille entière (mm), marges non imprimables comprises.
-                                    cv.save()
-                                    cv.translate((-a[2] * dpi / 72).toFloat(), (-a[5] * dpi / 72).toFloat())
-                                    cv.scale(px, px)
-                                    job.punch.draw(cv, (a[0] * 25.4 / 72).toFloat(), (a[1] * 25.4 / 72).toFloat(), Punch.right(job.punchBack, n))
-                                    cv.restore()
-                                }
-                                var p = 0
-                                var chroma = 0L
-                                for (y in 0 until h) {
-                                    page.getPixels(row, 0, w, 0, y, w, 1)
-                                    if (fix != null) Calib.fixRow(row, fix)
-                                    if (plut != null) ColorProfiles.fixRow(row, plut)
-                                    for (c in row) {
-                                        val r = c shr 16 and 0xFF; val gg = c shr 8 and 0xFF; val b = c and 0xFF
-                                        if (kotlin.math.abs(r - gg) > 28 || kotlin.math.abs(gg - b) > 28) chroma++
-                                        rgb[p++] = r.toByte(); rgb[p++] = gg.toByte(); rgb[p++] = b.toByte()
-                                    }
-                                }
-                                // Statistiques : page couleur si plus de 0,05 % de pixels colorés.
-                                pagesSent++
-                                runCatching { Usage.page(ctx, chroma > w.toLong() * h / 2000, sel["PageSize"].orEmpty()) }
-                                val data = nPage(rgb, w, h) ?: throw IOException("pilote : ${nLastError().ifEmpty { "page refusée" }}")
-                                step("envoi page $n/${seq.size} (${data.size / 1024} Ko)…")
-                                yield(note(data))
-                            }
-                        } catch (e: Exception) {
-                            ErrLog.add("Pilote Gutenprint (page $n)", e)
-                            fail = e
+                for (i in seq) {
+                    n++
+                    step("préparation page $n/${seq.size}")
+                    var color = false
+                    // Le pilote C n'a qu'un travail à la fois (état global).
+                    val data = try { nativeLock.withLock {
+                        page.eraseColor(Color.WHITE)
+                        val land = when (job.orient) {
+                            Orient.Portrait -> false
+                            Orient.Landscape -> true
+                            Orient.Auto -> pages.isWide(i)
                         }
-                        yield(note(nEnd()))
-                        yield(CanonTools.XML_END)
+                        val cv = Canvas(page)
+                        if (land) {
+                            cv.save(); cv.rotate(-90f, cx, cy)
+                            pages.drawInto(i, cv, boxL, fill)
+                            cv.restore()
+                        } else pages.drawInto(i, cv, box, fill)
+                        if (job.punch != Punch.None) {
+                            // Coordonnées de la feuille entière (mm), marges non imprimables comprises.
+                            cv.save()
+                            cv.translate((-a[2] * dpi / 72).toFloat(), (-a[5] * dpi / 72).toFloat())
+                            cv.scale(px, px)
+                            job.punch.draw(cv, (a[0] * 25.4 / 72).toFloat(), (a[1] * 25.4 / 72).toFloat(), Punch.right(job.punchBack, n))
+                            cv.restore()
+                        }
+                        var p = 0
+                        var chroma = 0L
+                        for (y in 0 until h) {
+                            page.getPixels(row, 0, w, 0, y, w, 1)
+                            if (fix != null) Calib.fixRow(row, fix)
+                            if (plut != null) ColorProfiles.fixRow(row, plut)
+                            for (c in row) {
+                                val r = c shr 16 and 0xFF; val gg = c shr 8 and 0xFF; val b = c and 0xFF
+                                if (kotlin.math.abs(r - gg) > 28 || kotlin.math.abs(gg - b) > 28) chroma++
+                                rgb[p++] = r.toByte(); rgb[p++] = gg.toByte(); rgb[p++] = b.toByte()
+                            }
+                        }
+                        // Statistiques : page couleur si plus de 0,05 % de pixels colorés.
+                        color = chroma > w.toLong() * h / 2000
+                        val err = nBegin(k, w, h)
+                        if (err.isNotEmpty()) throw IOException("pilote : $err")
+                        val d = nPage(rgb, w, h)
+                        val why = if (d == null) nLastError().ifEmpty { "page refusée" } else ""
+                        val end = nEnd()
+                        if (d == null) throw IOException("pilote : $why")
+                        d + end
+                    } } catch (e: Exception) {
+                        if (e !is kotlinx.coroutines.CancellationException) ErrLog.add("Pilote Gutenprint (page $n)", e)
+                        throw e
                     }
-                    // Imprimante occupée (tâche précédente en cours) : on attend qu'elle se libère et on renvoie.
-                    // Rien n'a été lu dans [parts] avant la connexion : la séquence repart de zéro sans doublon.
+                    if (n > 1) {
+                        step("page ${n - 1} en cours d'impression…")
+                        if (job.stopWhenEmpty) { if (paperOut(ip)) { stopped = true; break } }
+                        else Bjnp.waitPage(ip)
+                        if (t.dry > 0) {
+                            step("séchage ${t.dry} s avant la page $n…")
+                            kotlinx.coroutines.delay(t.dry * 1000L)
+                        }
+                    }
+                    step("envoi page $n/${seq.size} (${data.size / 1024} Ko)…")
+                    val parts = listOf(CanonTools.XML_START, CanonTools.XML_MODE, data, CanonTools.XML_END)
+                    // Imprimante occupée : refus avant tout envoi, la page est renvoyée sans doublon.
                     val until = System.currentTimeMillis() + 15 * 60_000L
                     while (true) {
-                        try { Bjnp.send(ip, parts.asIterable(), title = "CanonHub", timeout = 120_000); break }
+                        try { Bjnp.send(ip, parts, title = "CanonHub", timeout = 120_000); break }
                         catch (e: BusyException) {
                             if (System.currentTimeMillis() > until) throw IOException("imprimante toujours occupée après 15 min")
                             step("imprimante occupée : attente de la fin de l'impression en cours…")
-                            Bjnp.waitIdle(ip)
+                            if (n > 1) Bjnp.waitPage(ip) else Bjnp.waitIdle(ip)
                         }
                     }
-                    fail?.let { throw it }
+                    note(data)
+                    pagesSent++
+                    runCatching { Usage.page(ctx, color, sel["PageSize"].orEmpty()) }
                 }
             } finally {
                 page.recycle()
@@ -424,6 +419,8 @@ object Gutenprint {
         val st = runCatching { Bjnp.readable(Bjnp.status(ip)) }.getOrElse { "illisible" }
         "Envoyé à l'imprimante par le pilote intégré ($kb Ko).\nÉtat : $st\nDébut du flux : $txt"
     }
+
+    private val nativeLock = kotlinx.coroutines.sync.Mutex()
 
     /**
      * Attend la fin de la page en cours. Vrai si l'imprimante signale « plus de papier »,
